@@ -99,7 +99,7 @@ final class DataPacketWireFormatTests: XCTestCase {
                 initialPacketSequenceNumber: 0,
                 synCookie: 1,
                 peerIpAddress: "10.0.0.1".ipStringToData!,
-                extensions: [.streamId: StrCallerInductedState.encodeStreamId(streamId)]
+                extensions: [.streamId: SrtCallerInductedState.encodeStreamId(streamId)]
             )
 
             let decoded = try XCTUnwrap(SrtHandshake(data: handshake.data))

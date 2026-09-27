@@ -16,44 +16,46 @@
 import Foundation
 
 /// Acknowledgement of Acknowledgement control packets are sent to acknowledge the reception of a Full ACK and used in the calculation of the round-trip time by the SRT receiver.
-public struct AckAckFrame: ByteFrame {
+struct AckAckFrame: ByteFrame {
 
     /// Byte representation of the frame
-    public let data: Data
+    let data: Data
     
     /// Packet Type: 1 bit, value = 1. The packet type value of an ACKACK control packet is "1".
-    public var isControl: Bool {
+    var isControl: Bool {
         return (data[0] & 0b10000000) == 0x80
     }
     
     /// The control type value of an ACKACK control packet is "6".
-    public var controlType: UInt16 {
+    var controlType: UInt16 {
         return data.prefix(2).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian & 0x7FFF
     }
     
-    public var reserved: UInt16 {
+    var reserved: UInt16 {
         return data.subdata(in: 2..<4).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian
     }
     
-    public var acknowledgementNumber: UInt32 {
+    var acknowledgementNumber: UInt32 {
         return data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
     
-    public var timestamp: UInt32 {
+    var timestamp: UInt32 {
         return data.subdata(in: 8..<12).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
     
-    public var destinationSocketID: UInt32 {
+    var destinationSocketID: UInt32 {
         return data.subdata(in: 12..<16).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
     
     /// Constructor used by the receive network path
-    public init?(_ bytes: Data) {
+    init?(_ bytes: Data) {
         guard bytes.count >= 16 else {
             return nil
         }
         
-        self.data = bytes
+        /// A slice keeps the indices of the buffer it was cut from, and the
+        /// fields are read at offsets counted from zero. The copy starts there.
+        self.data = Data(bytes)
         
         guard isControl else {
             return nil
@@ -62,44 +64,6 @@ public struct AckAckFrame: ByteFrame {
         guard controlType == 6 else {
             return nil
         }
-    }
-    
-    /// Constructor used when sending over the network
-    public init(
-        controlType: UInt16 = 6,
-        reserved: UInt16 = 0,
-        acknowledgementNumber: UInt32,
-        timestamp: UInt32 = UInt32(Date().timeIntervalSince1970),
-        destinationSocketID: UInt32
-    ) {
-        var data = Data(capacity: 24)
-        
-        let controlTypeWithPacketType = (controlType & 0x7FFF) | 0x8000
-        var controlTypeBigEndian = controlTypeWithPacketType.bigEndian
-        data.append(contentsOf: withUnsafeBytes(of: &controlTypeBigEndian) { Data($0) })
-        
-        var reservedBigEndian = reserved.bigEndian
-        data.append(contentsOf: withUnsafeBytes(of: &reservedBigEndian) { Data($0) })
-        
-        var acknowledgementNumberBigEndian = acknowledgementNumber.bigEndian
-        data.append(contentsOf: withUnsafeBytes(of: &acknowledgementNumberBigEndian) { Data($0) })
-        
-        var timestampBigEndian = timestamp.bigEndian
-        data.append(contentsOf: withUnsafeBytes(of: &timestampBigEndian) { Data($0) })
-        
-        var destinationSocketIDBigEndian = destinationSocketID.bigEndian
-        data.append(contentsOf: withUnsafeBytes(of: &destinationSocketIDBigEndian) { Data($0) })
-        
-        self.data = data
-    }
-    
-    public func makePacket(socketId: UInt32) -> SrtPacket
-    {
-        SrtPacket(
-            field1: ControlTypes.ackack.asField,
-            socketID: socketId,
-            contents: self.data
-        )
     }
 
 }

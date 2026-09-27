@@ -22,111 +22,86 @@ import Foundation
 /// A Message Drop Request contains the message number and corresponding range of packet sequence numbers which form the whole message. If the sender does not already have in its buffer the specific packet or packets for which retransmission was requested, then it is unable to restore the message number. In this case the Message Number field must be set to zero, and the receiver should drop packets in the provided packet sequence number range.
 ///
 
-public struct MessageDropRequestFrame: ByteFrame {
-    func makePacket(socketId: UInt32) -> SrtPacket {
-        return .blank
-    }
+struct MessageDropRequestFrame: ByteFrame {
 
     /// Byte representation of the frame
-    public let data: Data
+    let data: Data
     
     /// Packet Type: 1 bit, value = 1. The packet type value of a Drop Request control packet is "1"
-    public var isControl: Bool {
+    var isControl: Bool {
         return (data[0] & 0b10000000) != 0
     }
     
     /// Control Type: 15 bits, value = 7. The control type value of a Drop Request control packet is "7".
-    public var controlType: UInt16 {
+    var controlType: UInt16 {
         return data.prefix(2).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian & 0x7FFF
     }
     
     /// Reserved always zero
-    public var reserved: UInt16 {
+    var reserved: UInt16 {
         return data.subdata(in: 2..<4).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian
     }
 
     /// The identifying number of the message requested to be dropped. See the Message Number field in Section 3.1.
-    public var messageNumber: UInt32 {
+    var messageNumber: UInt32 {
 
         return data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
     
-    public var timestamp: UInt32 {
+    var timestamp: UInt32 {
 
         return data.subdata(in: 8..<12).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
 
     }
 
-    public var destinationSocketID: UInt32 {
+    var destinationSocketID: UInt32 {
 
         return data.subdata(in: 12..<16).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
 
     }
     
     /// The sequence number of the first packet in the message.
-    public var firstSequenceNumber: UInt32 {
+    var firstSequenceNumber: UInt32 {
 
         return data.subdata(in: 16..<20).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian & 0x7FFFFFFF
 
     }
     
     /// The sequence number of the last packet in the message.
-    public var lastSequenceNumber: UInt32 {
+    var lastSequenceNumber: UInt32 {
 
         return data.subdata(in: 20..<24).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian & 0x7FFFFFFF
 
     }
     
     /// Constructor used by the receive network path
-    public init?(_ bytes: Data) {
+    init?(_ bytes: Data) {
         
-        guard bytes.count == 24 else {
+        /// libsrt takes any body of eight bytes or more and reads the first
+        /// two words of it. So does this.
+        guard bytes.count >= 24 else {
             return nil
         }
         
-        self.data = bytes
+        /// A slice keeps the indices of the buffer it was cut from, and the
+        /// fields are read at offsets counted from zero. The copy starts there.
+        self.data = Data(bytes)
         
         guard isControl, controlType == 7 else { return nil }
 
-        /// A reversed range, or one spanning more packets than could plausibly be
-        /// in flight, must not reach the receiver buffer.
-        guard firstSequenceNumber <= lastSequenceNumber,
-              lastSequenceNumber - firstSequenceNumber <= Self.maximumDropRange else {
+        /// The range is judged the way libsrt does, by the wrap-aware distance
+        /// from first to last, so a request that straddles 0x7FFFFFFF is a
+        /// forward range. A reversed range, or one spanning more packets than
+        /// could plausibly be in flight, must not reach the receiver buffer.
+        let distance = SrtSequence.offset(from: firstSequenceNumber, to: lastSequenceNumber)
+        guard distance >= 0, distance <= Int(Self.maximumDropRange) else {
             return nil
         }
     }
 
-    /// Upper bound on how many packets one drop request may span.
+    /// Upper bound on how many packets one drop request may span. Tighter
+    /// than libsrt's quarter of the sequence space, because the receiver
+    /// buffer walks the range.
     static let maximumDropRange: UInt32 = 1 << 20
     
-    /// Constructor used when sending over the network
-    public init(
-        controlType: UInt16 = 7,
-        reserved: UInt16 = 0,
-        messageNumber: UInt32,
-        timestamp: UInt32 = UInt32(Date().timeIntervalSince1970),
-        destinationSocketID: UInt32,
-        firstSequenceNumber: UInt32,
-        lastSequenceNumber: UInt32
-    ) {
-        var data = Data(capacity: 24)
-        
-        let controlTypeWithPacketType = (controlType & 0x7FFF) | 0x8000
-        var controlTypeBigEndian = controlTypeWithPacketType.bigEndian
-        data.append(contentsOf: withUnsafeBytes(of: &controlTypeBigEndian) { Data($0) })
-        
-        var reservedBigEndian = reserved.bigEndian
-        data.append(contentsOf: withUnsafeBytes(of: &reservedBigEndian) { Data($0) })
-        
-        var destinationSocketIDBigEndian = destinationSocketID.bigEndian
-        data.append(contentsOf: withUnsafeBytes(of: &destinationSocketIDBigEndian) { Data($0) })
-        
-        var firstSequenceNumberBigEndian = firstSequenceNumber.bigEndian
-        data.append(contentsOf: withUnsafeBytes(of: &firstSequenceNumberBigEndian) { Data($0) })
-        
-        var lastSequenceNumberBigEndian = lastSequenceNumber.bigEndian
-        data.append(contentsOf: withUnsafeBytes(of: &lastSequenceNumberBigEndian) { Data($0) })
-        
-        self.data = data
-    }
 }

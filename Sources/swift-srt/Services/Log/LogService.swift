@@ -1,5 +1,5 @@
 //
-//  LogServiceProtocol.swift
+//  LogService.swift
 //  swift-srt
 //
 //  Created by Ben Waidhofer on 6/15/2024.
@@ -14,30 +14,37 @@
 //  No libsrt code is included; see README for licensing and trademark.
 //
 
-import Combine
 import Foundation
+import os
 
+/// Writes to the unified log -- subsystem `swift-srt`, one category per
+/// source, readable in Console or with `log stream` -- or to a sink of your
+/// own. Lines below `minimumLevel` cost nothing.
 public final class LogService: LogServiceProtocol {
 
-    public let icon = "🪵"
-    public let source = "Log"
+    public let minimumLevel: LogLevel
+    private let sink: (@Sendable (LogLevel, String, String) -> Void)?
 
-    public let entries: AsyncStream<LogEntry>
-    private let continuation: AsyncStream<LogEntry>.Continuation
-
-    public init() {
-        (entries, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(256))
+    public init(minimumLevel: LogLevel = .info, sink: (@Sendable (LogLevel, String, String) -> Void)? = nil) {
+        self.minimumLevel = minimumLevel
+        self.sink = sink
     }
 
-    /// Safe to call from any isolation: it prints and yields to the stream,
-    /// both of which are thread-safe.
-    public func log(_ icon: String, _ source: String, _ message: String) {
-        print("\(icon) \(source): \(message)")
-        continuation.yield(LogEntry(icon: icon, source: source, message: message))
-    }
+    public func log(_ level: LogLevel, _ source: String, _ message: @autoclosure () -> String) {
+        guard level >= minimumLevel else { return }
+        let text = message()
 
-    public func log(_ message: String) {
-        log(icon, source, message)
-    }
+        if let sink {
+            sink(level, source, text)
+            return
+        }
 
+        let logger = Logger(subsystem: "swift-srt", category: source)
+        switch level {
+        case .debug: logger.debug("\(text, privacy: .public)")
+        case .info: logger.info("\(text, privacy: .public)")
+        case .warning: logger.warning("\(text, privacy: .public)")
+        case .error: logger.error("\(text, privacy: .public)")
+        }
+    }
 }

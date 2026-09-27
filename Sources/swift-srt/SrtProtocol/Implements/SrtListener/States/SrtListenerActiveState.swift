@@ -20,9 +20,10 @@ struct SrtListenerActiveState: SrtListenerState {
     
     let name: SrtListenerStates = .active
 
-    /// The connection is established. A repeated conclusion request means our
-    /// response was lost, and a late induction request is a replay: neither may
-    /// roll the connection back or build a second socket.
+    /// The connection is established and this machine is done. A repeated
+    /// conclusion request never reaches it: the connection answers it from
+    /// the socket's stored response. A late induction request is a replay and
+    /// may not roll the connection back or build a second socket.
     func handleHandshake(_ context: SrtListenerContext, handshake: SrtHandshake) { }
     
 }

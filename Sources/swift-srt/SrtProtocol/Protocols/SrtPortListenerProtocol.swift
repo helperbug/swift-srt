@@ -1,5 +1,5 @@
 //
-//  SrtListenerProtocol.swift
+//  SrtPortListenerProtocol.swift
 //  swift-srt
 //
 //  Created by Ben Waidhofer on 5/25/2024.
@@ -14,15 +14,17 @@
 //  No libsrt code is included; see README for licensing and trademark.
 //
 
-import Combine
 import Foundation
 import Network
 
 public protocol SrtPortListenerProtocol: AnyObject, Sendable {
 
-    var endpoint: IPv4Address { get }
+    /// The one local address listened on, or nil for every address.
+    var localAddress: String? { get }
     var port: NWEndpoint.Port { get }
-    var states: AsyncStream<SrtPortListnerStates> { get }
+    var states: AsyncStream<SrtPortListenerStates> { get }
+    /// The state now: `.ready` once the port is bound.
+    var listenerState: SrtPortListenerStates { get }
 
     func close()
 

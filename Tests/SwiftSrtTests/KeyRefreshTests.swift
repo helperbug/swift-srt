@@ -117,6 +117,58 @@ final class KeyRefreshTests: XCTestCase {
         XCTAssertEqual(sender.keyMaterialToSend(now: 1_000_000, rttMicroseconds: 0).count, 0, "settled, nothing to resend")
     }
 
+    /// libsrt clamps the pre-announce to (refresh - 1) / 2. Asked for exactly
+    /// half, the schedule still runs: nine switches in 200 packets at 20.
+    func testPreAnnounceIsClampedBelowHalf() throws {
+        let (sender, receiver) = try pair()
+        sender.setRefresh(rate: 20, preAnnounce: 10)
+        XCTAssertEqual(sender.preAnnounce, 9)
+
+        var sequence: UInt32 = 0
+        var sealed: [(UInt32, KeyMaterialFrame.KeyFlags, Data, Data)] = []
+        _ = try run(200, sender, receiver, sequence: &sequence, sealed: &sealed)
+        XCTAssertEqual(sender.refreshes, 9)
+
+        let other = try SrtEncryption(passphrase: passphrase)
+        other.setRefresh(rate: 600, preAnnounce: 300)
+        XCTAssertEqual(other.preAnnounce, 299, "as srt-live-transmit logs for kmrefreshrate=600")
+    }
+
+    /// Each side refreshes what it sends and installs what it receives. With
+    /// one table for both, a refresh one way overwrote the keys of the other.
+    func testBothDirectionsRefreshIndependently() throws {
+        for ratio in [1, 10] {
+            let (a, b) = try pair()
+            a.setRefresh(rate: 20, preAnnounce: 5)
+            b.setRefresh(rate: 20, preAnnounce: 5)
+
+            var sequence: UInt32 = 0
+            for round in 0..<100 {
+                try deliver(from: a, to: b, sequence: &sequence, round: round)
+                for _ in 0..<ratio {
+                    try deliver(from: b, to: a, sequence: &sequence, round: round)
+                }
+            }
+            XCTAssertGreaterThan(a.refreshes, 0, "ratio \(ratio)")
+            XCTAssertGreaterThan(b.refreshes, 0, "ratio \(ratio)")
+        }
+    }
+
+    /// One packet from `sender`, with any key material it announces handed
+    /// to `receiver` first and echoed back.
+    private func deliver(from sender: SrtEncryption, to receiver: SrtEncryption, sequence: inout UInt32, round: Int) throws {
+        sender.manageKeys()
+        for material in sender.keyMaterialToSend(now: 0, rttMicroseconds: 0) {
+            let echo = try receiver.install(keyMaterial: material).get()
+            XCTAssertTrue(sender.acknowledge(keyMaterialResponse: echo))
+        }
+        let plain = Data("round \(round) sequence \(sequence)".utf8)
+        let flags = sender.activeKey
+        let body = try XCTUnwrap(sender.encrypt(plain, sequence: sequence))
+        XCTAssertEqual(receiver.decrypt(body, sequence: sequence, keyFlags: flags), plain, "sequence \(sequence)")
+        sequence &+= 1
+    }
+
     func testReceiverRefusesWhatItCannotUse() throws {
         let (_, receiver) = try pair()
 

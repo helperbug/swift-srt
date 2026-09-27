@@ -24,39 +24,20 @@ protocol SrtListenerState {
     var name: SrtListenerStates { get }
     
     func handleHandshake(_ context: SrtListenerContext, handshake: SrtHandshake) -> Void
-    func primary(_ context: SrtListenerContext) -> Void
     func auto(_ context: SrtListenerContext) -> Void
-    func fail(_ context: SrtListenerContext) -> Void
     
 }
 
 // MARK: Defaults
 
 extension SrtListenerState {
-    
-    func primary(_ context: SrtListenerContext) {
-        
-        fatalError(name.label)
-        
-    }
-    
-    func auto(_ context: SrtListenerContext) {
-        
-        fatalError(name.label)
-        
-    }
-    
-    func fail(_ context: SrtListenerContext) {
-        
-        fatalError(name.label)
-        
-    }
-    
+
+    /// Most states have nothing to do on entry.
+    func auto(_ context: SrtListenerContext) { }
+
     /// Handshakes arrive from the network, so an unexpected one in any state is
     /// a packet to drop -- never a reason to trap.
     func handleHandshake(_ context: SrtListenerContext, handshake: SrtHandshake) {
-
-        print("Ignoring \(handshake.handshakeType) handshake in listener state \(name.label)")
 
     }
     

@@ -25,15 +25,16 @@ struct ConnectionReadyState: ConnectionState {
 
         switch state {
         case .failed(let error):
-            context.log("Connection failed: \(error)")
+            context.log(.error, "Connection failed: \(error)")
+            confined.closeReason = .transportFailed(error)
             return confined.set(.failed).auto(&confined, context)
 
         case .cancelled:
-            context.log("Connection cancelled")
+            context.log(.debug, "Connection cancelled")
             return confined.set(.cancelled).auto(&confined, context)
 
         default:
-            context.log("Unexpected change while ready: \(state)")
+            context.log(.debug, "Unexpected change while ready: \(state)")
             return nil
         }
     }
@@ -41,12 +42,14 @@ struct ConnectionReadyState: ConnectionState {
     func auto(_ confined: inout ConnectionContext.Confined, _ context: ConnectionContext) -> SrtSocket? {
         context.receiveNextMessage()
         confined.ticker = context.makeTicker()
+        /// Every flow starts with a handshake to finish, whichever side began it.
+        confined.handshakeDeadline = .now + context.handshakeTimeout
 
         /// A caller or rendezvous asked to start before the socket was up: go now.
-        if let request = confined.rendezvousRequest {
-            return context.beginRendezvous(address: request.address, streamId: request.streamId, &confined)
+        switch confined.pendingStart {
+        case .call(let streamId): return context.beginCallerHandshake(streamId: streamId, &confined)
+        case .rendezvous(let streamId): return context.beginRendezvous(streamId: streamId, &confined)
+        case nil: return nil
         }
-        guard let request = confined.callerRequest else { return nil }
-        return context.beginCallerHandshake(address: request.address, streamId: request.streamId, &confined)
     }
 }

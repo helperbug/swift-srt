@@ -14,7 +14,7 @@
 //  No libsrt code is included; see README for licensing and trademark.
 //
 
-import SwiftUI
+import Foundation
 
 public enum ConnectionStates: Sendable {
     case setup
@@ -41,40 +41,6 @@ public enum ConnectionStates: Sendable {
         }
     }
 
-    public var color: Color {
-        switch self {
-        case .setup:
-            return Color.gray
-        case .waiting:
-            return Color.orange
-        case .preparing:
-            return Color.blue
-        case .ready:
-            return Color.green
-        case .failed:
-            return Color.red
-        case .cancelled:
-            return Color.purple
-        }
-    }
-
-    public var symbol: String {
-        switch self {
-        case .setup:
-            return "gear"
-        case .waiting:
-            return "hourglass"
-        case .preparing:
-            return "hammer.fill"
-        case .ready:
-            return "checkmark.circle.fill"
-        case .failed:
-            return "xmark.octagon.fill"
-        case .cancelled:
-            return "multiply.circle.fill"
-        }
-    }
-    
     var state: ConnectionState {
         
         switch self {

@@ -16,42 +16,6 @@
 
 import Foundation
 
-/// Everything the receiver reports about one socket.
-public struct SrtSocketStatistics: Sendable, Equatable {
-    public var buffer = ReceiveBuffer.Statistics()
-    public var send = SendBuffer.Statistics()
-    public var acksReceived = 0
-    public var naksReceived = 0
-    public var ackAcksSent = 0
-    public var dropRequestsSent = 0
-    public var keepAlivesSent = 0
-    public var peerRttMicroseconds: UInt32 = 0
-    public var peerAvailableBuffer: UInt32 = 0
-    public var flowWindowDrops = 0
-    public var encryptedPackets = 0
-    public var decryptedPackets = 0
-    public var undecryptablePackets = 0
-    public var keyRefreshes = 0
-    public var keyMaterialSent = 0
-    public var keyMaterialReceived = 0
-    public var keyMaterialRejected = 0
-    public var rttMicroseconds: UInt32 = 0
-    public var rttVarianceMicroseconds: UInt32 = 0
-    public var latencyMicroseconds: UInt32 = 0
-    public var acksSent = 0
-    public var lightAcksSent = 0
-    public var naksSent = 0
-    public var ackAcksReceived = 0
-    public var keepAlivesAnswered = 0
-    public var dropRequestsReceived = 0
-    public var receiveRatePacketsPerSecond = 0
-    public var receiveRateBytesPerSecond = 0
-    public var ticks = 0
-    public var ticksWithNothingToAck = 0
-    public var driftMicroseconds: Int32 = 0
-    public var driftCorrections = 0
-}
-
 /// Protocol state for one socket. Owned by that socket's receive task and
 /// never shared; nothing here is Sendable and nothing needs to be.
 ///
@@ -59,35 +23,34 @@ public struct SrtSocketStatistics: Sendable, Equatable {
 /// the 10 ms tick, reports loss immediately and again every NAK interval,
 /// measures RTT from ACKACKs, releases packets on TSBPD time, and drops what
 /// is too late to matter.
-public final class SrtSocketContext {
+final class SrtSocketContext {
 
-    public let id = UUID()
+    let id = UUID()
 
     /// This socket's own ID. The peer puts it in the destination field of every
     /// packet it sends here, so inbound packets are matched on it.
-    public let socketId: UInt32
+    let socketId: UInt32
 
     /// The peer's socket ID, used as the destination on everything sent back.
-    public let peerSocketId: UInt32
+    let peerSocketId: UInt32
 
-    public let encrypted: Bool
-    public let synCookie: UInt32
-
-    /// Installed by the connection when the socket is registered.
-    var clock = SrtClock()
+    let encrypted: Bool
+    let synCookie: UInt32
 
     // -- negotiated by the handshake --
     /// The peer's ISN: where our receive buffer starts.
-    public var initialPacketSequenceNumber: UInt32 = 0
+    var initialPacketSequenceNumber: UInt32 = 0
     /// Our ISN: where our first data packet starts.
-    public var ownInitialSequenceNumber: UInt32 = 0
+    var ownInitialSequenceNumber: UInt32 = 0
     /// Largest payload per data packet, from the negotiated MSS.
-    public var payloadSize = 1316
-    public var srtVersion: UInt32?
-    public var srtFlags: UInt32?
-    public var receiverTsbpdDelay: UInt16?
-    public var senderTsbpdDelay: UInt16?
-    public var streamId: String?
+    var payloadSize = 1316
+    var srtVersion: UInt32?
+    var srtFlags: UInt32?
+    /// Latency as the handshake settled it: what we receive with, and what
+    /// the peer receives with, in milliseconds.
+    var receiveLatencyMilliseconds: UInt16 = NegotiatedLatency.defaultMilliseconds
+    var peerLatencyMilliseconds: UInt16 = NegotiatedLatency.defaultMilliseconds
+    var streamId: String?
 
     /// Stream keys from the handshake; nil runs in the clear.
     var encryption: SrtEncryption?
@@ -95,7 +58,11 @@ public final class SrtSocketContext {
     // -- send state --
     private var sendBuffer: SendBuffer?
     private var lastSent: UInt32 = 0
-    private var peerRtt = RttEstimator()
+
+    /// The round trip as the peer reports it in each full ACK, which is what
+    /// the sender paces retransmissions by. libsrt starts at 100 ms and 50 ms.
+    private var senderRtt: UInt32 = 100_000
+    private var senderRttVariance: UInt32 = 50_000
 
     // -- receive state --
     private var buffer: ReceiveBuffer?
@@ -105,6 +72,7 @@ public final class SrtSocketContext {
     private var acknowledgementsInFlight: [UInt32: UInt32] = [:]
     private var lastAcknowledgedSequence: UInt32?
     private var lastFullAck: UInt32 = 0
+    private var lastTimerCheck: UInt32 = 0
     private var packetsSinceLightAck = 0
 
     private var rateWindowStart: UInt32 = 0
@@ -113,21 +81,31 @@ public final class SrtSocketContext {
     private var receiveRatePackets = 0
     private var receiveRateBytes = 0
 
-    public private(set) var statistics = SrtSocketStatistics()
+    private(set) var statistics = SrtSocketStatistics()
+
+    /// Set when the engine finds the socket can go no further; it takes no
+    /// more events after that.
+    private(set) var closeReason: SrtCloseReason?
 
     /// Light ACKs go out every this many packets between full ones.
     private static let lightAckEvery = 64
     /// How many un-answered ACKs to keep round-trip timing for.
     private static let maximumAcksInFlight = 256
     /// Anything beyond this is a wrapped or reordered timestamp, not a round trip.
-    private static let maximumPlausibleRtt: UInt32 = 10_000_000
-    /// Default receiver latency when the handshake did not say.
-    private static let defaultLatencyMilliseconds: UInt16 = 120
+    /// The estimator holds the bound, so there is one of it.
+    private static let maximumPlausibleRtt = RttEstimator.maximumSample
     /// Send a keep-alive after this long without sending anything else.
     private static let keepAliveInterval: UInt32 = 1_000_000
-    /// Grace added to the latency before the sender gives up on a packet, as
-    /// libsrt's send-drop delay does; an ACK a few ms late is not a loss.
-    private static let sendDropGrace: UInt32 = 20_000
+    /// The SYN interval: ACK, NAK and the other timers run this often.
+    private static let synInterval: UInt32 = 10_000
+    /// The ticker's leeway.
+    private static let tickLeeway: UInt32 = 1_000
+    /// Sender too-late drop, as libsrt's `sndDropTooLate`: a packet is kept
+    /// for the peer's latency, but never less than a second -- room for an
+    /// I-frame that takes the whole bit budget -- plus two SYN intervals for
+    /// the ACK to come back.
+    private static let sendDropMinimum: UInt32 = 1_000_000
+    private static let sendDropReaction: UInt32 = 20_000
 
     init(encrypted: Bool, socketId: UInt32, peerSocketId: UInt32 = 0, synCookie: UInt32) {
         self.encrypted = encrypted
@@ -137,50 +115,80 @@ public final class SrtSocketContext {
     }
 
     /// Called once the handshake has filled in the delays and the peer's ISN.
-    func activate() {
-        let ours = receiverTsbpdDelay ?? Self.defaultLatencyMilliseconds
-        let theirs = senderTsbpdDelay ?? 0
-        let latency = UInt32(max(ours, theirs)) * 1_000
+    /// `now` is the connection clock's reading at that moment; every timer
+    /// starts from it.
+    func activate(now: UInt32) {
+        let latency = UInt32(receiveLatencyMilliseconds) * 1_000
         buffer = ReceiveBuffer(initialSequence: initialPacketSequenceNumber, latencyMicroseconds: latency)
         sendBuffer = SendBuffer(initialSequence: ownInitialSequenceNumber)
         statistics.latencyMicroseconds = latency
-        lastFullAck = clock.now
-        lastSent = clock.now
-        rateWindowStart = clock.now
+        lastFullAck = now
+        lastTimerCheck = now
+        /// Nothing to acknowledge until the first packet arrives: libsrt's
+        /// setInitialRcvSeq starts its last ACK at the peer's ISN.
+        lastAcknowledgedSequence = initialPacketSequenceNumber
+        lastSent = now
+        rateWindowStart = now
     }
 
     // MARK: Events
 
+    /// The engine reads no clock. `now` is one reading, taken by whoever
+    /// runs the event at the moment it is processed, and everything the
+    /// event stamps, stores or compares uses it, the way libsrt's
+    /// checkTimers takes one `currtime`. Readings from two places are not in
+    /// order with each other: a tick stamped when it was queued is older
+    /// than a packet sent while it waited, and the sender then gave up on
+    /// packets it had only just sent.
     func handle(event: SrtSocketEvent,
+                now: UInt32,
                 header: UdpHeader,
                 send: (SrtPacket, Data) -> Void,
-                metrics: SrtMetricsServiceProtocol,
                 deliver: (SrtFrame) -> Void) {
+
+        guard closeReason == nil else { return }
+
+        /// Everything the event sends leaves through here, so the time of
+        /// the last send is kept in one place and no packet is left out of
+        /// it. libsrt does the same at the end of sendCtrl, for every
+        /// control packet, and where it packs a data packet. A receiver
+        /// that is acknowledging has then said something, and owes the
+        /// peer no keep-alive on top of it.
+        func emit(_ packet: SrtPacket, _ body: Data) {
+            send(packet, body)
+            lastSent = now
+        }
 
         switch event {
         case .packet(let packet):
             if packet.isData {
-                handleData(packet, header: header, send: send, metrics: metrics, deliver: deliver)
+                handleData(packet, now: now, header: header, send: emit, deliver: deliver)
             } else {
-                handleControl(packet, header: header, send: send, metrics: metrics)
+                handleControl(packet, now: now, send: emit)
             }
 
-        case .tick(let now):
-            tick(now: now, header: header, send: send, metrics: metrics, deliver: deliver)
+        case .tick:
+            statistics.ticks += 1
 
         case .send(let payload):
-            transmit(payload, header: header, send: send, metrics: metrics)
+            transmit(payload, now: now, send: emit)
+
+        case .close, .closed:
+            /// SrtSocket handles these; they never reach the engine.
+            return
         }
+
+        checkTimers(now: now, header: header, send: emit, deliver: deliver)
     }
 
     // MARK: Sending data
 
     /// One payload becomes one message, split into packets of at most
     /// `payloadSize` with the position bits marking first/middle/last/only.
+    /// Every packet of the message carries the same timestamp, as in libsrt.
     private func transmit(_ payload: Data,
-                          header: UdpHeader,
-                          send: (SrtPacket, Data) -> Void,
-                          metrics: SrtMetricsServiceProtocol) {
+                          now: UInt32,
+                          send: (SrtPacket, Data) -> Void) {
 
         guard sendBuffer != nil, !payload.isEmpty else { return }
 
@@ -188,6 +196,11 @@ public final class SrtSocketContext {
         /// packet would only be dropped at the far end; drop it here instead
         /// and count it, so the pressure is visible.
         if statistics.peerAvailableBuffer > 0, sendBuffer!.count >= Int(statistics.peerAvailableBuffer) {
+            statistics.flowWindowDrops += 1
+            return
+        }
+        /// Our own buffer bounds memory the same way.
+        if sendBuffer!.isFull {
             statistics.flowWindowDrops += 1
             return
         }
@@ -206,7 +219,6 @@ public final class SrtSocketContext {
             let sequence = allocated.sequence
             if index == 0 { message = allocated.message }
             let position: UInt8 = chunks.count == 1 ? 0b11 : (index == 0 ? 0b10 : (index == chunks.count - 1 ? 0b01 : 0b00))
-            let now = clock.now
 
             var body = chunk
             var keyFlags: UInt8 = 0
@@ -214,7 +226,7 @@ public final class SrtSocketContext {
                 /// The refresh schedule runs on the packet count; whatever it
                 /// decides to announce goes out ahead of the packet it applies to.
                 encryption.manageKeys()
-                sendKeyMaterial(now: now, header: header, send: send, metrics: metrics)
+                sendKeyMaterial(now: now, send: send)
                 guard let sealed = encryption.encrypt(chunk, sequence: sequence) else { continue }
                 body = sealed
                 keyFlags = encryption.activeKey.rawValue
@@ -238,31 +250,43 @@ public final class SrtSocketContext {
             send(SrtPacket(data: packet.data.prefix(16)), body)
             sendBuffer!.store(packet, sent: now)
             bytes += chunk.count
-            lastSent = now
         }
 
         statistics.send = sendBuffer!.statistics
-        metrics.storeSocketMetric(header: header, socketId: socketId, receive: nil,
-                                  send: SrtMetricsModel(bytesCount: bytes, dataPacketCount: chunks.count))
     }
 
+    /// The packet goes again as it is held: marked as sent again, and with
+    /// the timestamp of its first transmission. The receiver plays a packet
+    /// at the time its timestamp names, and one that came back with the time
+    /// it was sent again would be played late, and everything queued behind
+    /// it too.
     private func retransmit(_ packet: DataPacketFrame, send: (SrtPacket, Data) -> Void) {
         send(SrtPacket(data: packet.data.prefix(16)), packet.payload)
-        lastSent = clock.now
     }
 
     // MARK: Data
 
     private func handleData(_ packet: SrtPacket,
+                            now: UInt32,
                             header: UdpHeader,
                             send: (SrtPacket, Data) -> Void,
-                            metrics: SrtMetricsServiceProtocol,
                             deliver: (SrtFrame) -> Void) {
 
         guard buffer != nil, let dataPacket = DataPacketFrame(packet.data) else { return }
 
-        let now = clock.now
         let result = buffer!.insert(dataPacket, arrival: now)
+
+        /// A packet beyond the whole buffer while it holds nothing: the peer
+        /// has jumped so far ahead that nothing between can ever arrive.
+        /// libsrt calls this the point of no return and breaks the socket.
+        /// With packets held, the far one is dropped and counted instead.
+        if result == .overflow {
+            statistics.buffer = buffer!.statistics
+            if buffer!.isEmpty {
+                closeReason = .sequenceDiscrepancy
+                return
+            }
+        }
 
         guard result == .stored else { return }
 
@@ -273,38 +297,44 @@ public final class SrtSocketContext {
         /// tick covers anything still missing after that.
         let fresh = buffer!.lossesToReport(now: now, interval: UInt32.max)
         if !fresh.isEmpty {
-            sendNak(fresh, header: header, send: send, metrics: metrics)
+            sendNak(fresh, send: send)
         }
 
         packetsSinceLightAck += 1
         if packetsSinceLightAck >= Self.lightAckEvery {
-            sendLightAck(header: header, send: send, metrics: metrics)
+            sendLightAck(send: send)
         }
-
-        release(now: now, header: header, metrics: metrics, deliver: deliver)
     }
 
     // MARK: Tick
 
-    private func tick(now: UInt32,
-                      header: UdpHeader,
-                      send: (SrtPacket, Data) -> Void,
-                      metrics: SrtMetricsServiceProtocol,
-                      deliver: (SrtFrame) -> Void) {
+    /// libsrt runs its timers after every packet it handles (checkTimers, from
+    /// the worker in queue.cpp), and the 10 ms tick covers a socket that hears
+    /// nothing. Delivery and too-late drop run every time; the rest runs once
+    /// per SYN interval.
+    private func checkTimers(now: UInt32,
+                             header: UdpHeader,
+                             send: (SrtPacket, Data) -> Void,
+                             deliver: (SrtFrame) -> Void) {
 
         guard buffer != nil else { return }
-        statistics.ticks += 1
 
-        /// Anything whose time has come, including giving up on a hole that
-        /// the packet behind it has already outwaited.
-        buffer!.dropExpired(now: now)
-        release(now: now, header: header, metrics: metrics, deliver: deliver)
+        /// Anything whose time has come, then every hole that the packet
+        /// behind it has already outwaited, in one pass.
+        release(now: now, header: header, deliver: deliver)
+        while buffer!.dropExpired(now: now) > 0 {
+            release(now: now, header: header, deliver: deliver)
+        }
 
-        /// The tick is the SYN interval, so a full ACK goes out on every tick
-        /// that has something new to say -- the same rule libsrt applies.
+        /// The timer may fire up to its leeway early; that still counts.
+        guard SrtClock.elapsed(from: lastTimerCheck, to: now) >= Self.synInterval - Self.tickLeeway else { return }
+        lastTimerCheck = now
+
+        /// A full ACK goes out every SYN interval that has something new to
+        /// say -- the same rule libsrt applies.
         let ackSequence = buffer!.acknowledgeSequence
         if ackSequence != lastAcknowledgedSequence {
-            sendFullAck(ackSequence, now: now, header: header, send: send, metrics: metrics)
+            sendFullAck(ackSequence, now: now, send: send)
         } else {
             statistics.ticksWithNothingToAck += 1
         }
@@ -312,29 +342,29 @@ public final class SrtSocketContext {
         /// Re-ask for whatever is still missing, paced by the round trip.
         let overdue = buffer!.lossesToReport(now: now, interval: rtt.nakInterval)
         if !overdue.isEmpty {
-            sendNak(overdue, header: header, send: send, metrics: metrics)
+            sendNak(overdue, send: send)
         }
 
-        /// Sender side: give up on packets the receiver could no longer use,
-        /// and tell it so it stops asking.
-        if let latency = buffer?.latencyMicroseconds, sendBuffer != nil {
-            let expired = sendBuffer!.dropExpired(now: now, latencyMicroseconds: latency + Self.sendDropGrace)
-            for range in expired {
-                sendDropRequest(first: range.first, last: range.last, message: range.message, header: header, send: send, metrics: metrics)
+        /// Sender side: give up on packets the receiver could no longer use.
+        /// No DROPREQ goes with them: by then the receiver's own too-late
+        /// drop has moved past them, and libsrt sends none either.
+        if sendBuffer != nil {
+            let latency = UInt32(peerLatencyMilliseconds) * 1_000
+            let threshold = max(latency, Self.sendDropMinimum) + Self.sendDropReaction
+            if sendBuffer!.dropExpired(now: now, olderThan: threshold) > 0 {
+                statistics.send = sendBuffer!.statistics
             }
-            if !expired.isEmpty { statistics.send = sendBuffer!.statistics }
         }
 
         /// Keep the flow alive from our side when we have nothing else to say.
         if SrtClock.elapsed(from: lastSent, to: now) >= Self.keepAliveInterval {
             let keepAlive = SrtPacket(field1: ControlTypes.keepAlive.asField, socketID: peerSocketId, contents: Data())
             send(keepAlive, Data())
-            lastSent = now
             statistics.keepAlivesSent += 1
         }
 
         /// Key material the peer has not echoed yet goes again.
-        sendKeyMaterial(now: now, header: header, send: send, metrics: metrics)
+        sendKeyMaterial(now: now, send: send)
 
         updateRates(now: now)
     }
@@ -347,57 +377,46 @@ public final class SrtSocketContext {
     static let keyMaterialResponseSubtype: UInt16 = 4
 
     /// Shorter key periods than libsrt's defaults, for tests and tools.
-    public func setKeyRefresh(rate: UInt32, preAnnounce: UInt32) {
+    func setKeyRefresh(rate: UInt32, preAnnounce: UInt32) {
         encryption?.setRefresh(rate: rate, preAnnounce: preAnnounce)
     }
 
     private func sendKeyMaterial(now: UInt32,
-                                 header: UdpHeader,
-                                 send: (SrtPacket, Data) -> Void,
-                                 metrics: SrtMetricsServiceProtocol) {
+                                 send: (SrtPacket, Data) -> Void) {
         guard let encryption else { return }
         for material in encryption.keyMaterialToSend(now: now, rttMicroseconds: rtt.rtt) {
-            sendKeyMaterial(material, subtype: Self.keyMaterialRequestSubtype, header: header, send: send, metrics: metrics)
+            sendKeyMaterial(material, subtype: Self.keyMaterialRequestSubtype, send: send)
             statistics.keyMaterialSent += 1
         }
     }
 
     private func sendKeyMaterial(_ contents: Data,
                                  subtype: UInt16,
-                                 header: UdpHeader,
-                                 send: (SrtPacket, Data) -> Void,
-                                 metrics: SrtMetricsServiceProtocol) {
+                                 send: (SrtPacket, Data) -> Void) {
         let packet = SrtPacket(field1: ControlTypes.userDefined.asField | UInt32(subtype), socketID: peerSocketId, contents: Data())
         send(packet, contents)
-        metrics.storeSocketMetric(header: header, socketId: socketId, receive: nil,
-                                  send: SrtMetricsModel(bytesCount: 16 + contents.count, controlCount: 1, nackCount: 0))
     }
 
-    /// A KMREQ is installed and echoed, or refused in four bytes; a KMRSP
-    /// settles an announcement of ours. Either way the stream keeps flowing.
+    /// A KMREQ is installed and echoed. One that cannot be installed is
+    /// counted and left unanswered: the keys in use stay as they are, and a
+    /// refusal would only answer a packet nobody has vouched for. libsrt
+    /// does the same, since 1.5.6 for a refresh that fails on a secured
+    /// connection, and with enforced encryption, which is the only way this
+    /// library runs, for a socket that has no keys at all. A KMRSP settles
+    /// an announcement of ours. Either way the stream keeps flowing.
     private func handleKeyMaterial(_ control: ControlPacketFrame,
-                                   header: UdpHeader,
-                                   send: (SrtPacket, Data) -> Void,
-                                   metrics: SrtMetricsServiceProtocol) {
+                                   send: (SrtPacket, Data) -> Void) {
         let body = control.controlInformationField
 
         switch control.subtype {
         case Self.keyMaterialRequestSubtype:
             statistics.keyMaterialReceived += 1
-            let reply: Data
-            if let encryption {
-                switch encryption.install(keyMaterial: body) {
-                case .success(let echo):
-                    reply = echo
-                case .failure(let error):
-                    reply = SrtEncryption.refusal(error)
-                    statistics.keyMaterialRejected += 1
-                }
-            } else {
-                reply = SrtEncryption.refusal(.noSecret)
+
+            guard let encryption, case .success(let echo) = encryption.install(keyMaterial: body) else {
                 statistics.keyMaterialRejected += 1
+                return
             }
-            sendKeyMaterial(reply, subtype: Self.keyMaterialResponseSubtype, header: header, send: send, metrics: metrics)
+            sendKeyMaterial(echo, subtype: Self.keyMaterialResponseSubtype, send: send)
 
         case Self.keyMaterialResponseSubtype:
             if body.count == 4 {
@@ -414,22 +433,22 @@ public final class SrtSocketContext {
     // MARK: Control
 
     private func handleControl(_ packet: SrtPacket,
-                               header: UdpHeader,
-                               send: (SrtPacket, Data) -> Void,
-                               metrics: SrtMetricsServiceProtocol) {
+                               now: UInt32,
+                               send: (SrtPacket, Data) -> Void) {
 
         guard let control = ControlPacketFrame(packet.data),
               let type = ControlTypes(rawValue: control.controlType) else { return }
 
         switch type {
         case .keepAlive:
-            let reply = SrtPacket(field1: ControlTypes.keepAlive.asField, socketID: peerSocketId, contents: Data())
-            send(reply, Data())
-            statistics.keepAlivesAnswered += 1
+            /// A keep-alive says the peer is there and asks for nothing.
+            /// libsrt sends none back, and two ends that each answered
+            /// the other's kept every one of them going round for good.
+            statistics.keepAlivesReceived += 1
 
         case .ackack:
             guard let ackAck = AckAckFrame(packet.data) else { return }
-            handleAckAck(ackAck)
+            handleAckAck(ackAck, now: now)
 
         case .dropRequest:
             guard buffer != nil, let request = MessageDropRequestFrame(packet.data) else { return }
@@ -437,13 +456,13 @@ public final class SrtSocketContext {
             statistics.dropRequestsReceived += 1
 
         case .acknowledgement:
-            handleAck(packet, control: control, header: header, send: send, metrics: metrics)
+            handleAck(packet, control: control, send: send)
 
         case .negativeAcknowledgement:
-            handleNak(packet, header: header, send: send, metrics: metrics)
+            handleNak(packet, now: now, send: send)
 
         case .userDefined:
-            handleKeyMaterial(control, header: header, send: send, metrics: metrics)
+            handleKeyMaterial(control, send: send)
 
         case .congestionWarning, .peerError, .shutdown, .handshake, .none:
             /// Handled by the connection, or not part of live mode.
@@ -453,33 +472,58 @@ public final class SrtSocketContext {
 
     /// Full ACKs carry an ACK number to echo back and the peer's view of RTT
     /// and buffer; light ACKs carry only the sequence number.
+    ///
+    /// Nothing in an ACK is used before the ACK has been checked. One wrong
+    /// sequence number releases the send buffer, and every later NAK for
+    /// those packets can then only be answered with a DROPREQ.
     private func handleAck(_ packet: SrtPacket,
                            control: ControlPacketFrame,
-                           header: UdpHeader,
-                           send: (SrtPacket, Data) -> Void,
-                           metrics: SrtMetricsServiceProtocol) {
+                           send: (SrtPacket, Data) -> Void) {
 
         guard sendBuffer != nil else { return }
         statistics.acksReceived += 1
 
-        let ackNumber = control.typeSpecificInformation
+        /// libsrt takes a body of four bytes, which is a light ACK, or of at
+        /// least the sixteen of a small one, and no control body that is not
+        /// whole 32-bit words.
+        let body = packet.contents
+        guard body.count == 4 || (body.count >= 16 && body.count % 4 == 0) else {
+            statistics.acksIgnored += 1
+            return
+        }
+
+        /// Sequence numbers are 31 bits. libsrt ignores an ACK with the top
+        /// bit set before it does anything else with it.
+        guard let sequence = body.uint32(at: 0), sequence <= SrtSequence.maximum else {
+            statistics.acksIgnored += 1
+            return
+        }
+
+        /// An ACK names the next packet the peer expects, so the furthest a
+        /// true one can reach is the next packet we will send. libsrt makes
+        /// this check for full and small ACKs only, after it has released
+        /// the buffer, and then breaks the connection. We check every ACK
+        /// first and ignore the packet.
+        guard SrtSequence.compare(sequence, sendBuffer!.nextSequence) <= 0 else {
+            statistics.acksIgnored += 1
+            return
+        }
+
+        sendBuffer!.acknowledge(upTo: sequence)
 
         if let full = AcknowledgementFrame(packet.data) {
-            sendBuffer!.acknowledge(upTo: full.lastAcknowledgedPacketSequenceNumber)
             statistics.peerRttMicroseconds = full.rtt
             statistics.peerAvailableBuffer = full.availableBufferSize
-            if full.rtt > 0 { peerRtt.add(sample: full.rtt) }
-        } else if packet.contents.count >= 4 {
-            var offset = 0
-            let sequence = packet.contents.toUInt32(from: &offset) & SrtSequence.maximum
-            sendBuffer!.acknowledge(upTo: sequence)
-        } else {
-            return
+            if full.rtt > 0, full.rtt <= RttEstimator.maximumSample {
+                senderRtt = full.rtt
+                senderRttVariance = min(full.rttVariance, RttEstimator.maximumSample)
+            }
         }
 
         statistics.send = sendBuffer!.statistics
 
         /// A full ACK is answered so the peer can measure the round trip.
+        let ackNumber = control.typeSpecificInformation
         if ackNumber != 0 {
             let reply = SrtPacket(field1: ControlTypes.ackack.asField, field2: ackNumber, socketID: peerSocketId, contents: Data())
             send(reply, Data())
@@ -490,81 +534,124 @@ public final class SrtSocketContext {
     /// Loss list decoding: a lone sequence as is; a range as first with the
     /// top bit set, then last. Anything we still hold goes out again; anything
     /// we have already given up on gets a DROPREQ so the peer stops waiting.
+    ///
+    /// An entry that cannot be true ends the list: a range with no end, a
+    /// range that runs backwards, or a packet we have not sent yet. What was
+    /// decoded before it stays answered. libsrt stops at the same entries and
+    /// then breaks the connection; we count the NAK and keep the socket.
     private func handleNak(_ packet: SrtPacket,
-                           header: UdpHeader,
-                           send: (SrtPacket, Data) -> Void,
-                           metrics: SrtMetricsServiceProtocol) {
+                           now: UInt32,
+                           send: (SrtPacket, Data) -> Void) {
 
         guard sendBuffer != nil, let nak = NegativeAckFrame(packet.data) else { return }
         statistics.naksReceived += 1
 
         let words = nak.lossList
+        let newest = SrtSequence.decrement(sendBuffer!.nextSequence)
         var index = 0
         var resent = 0
         var bytes = 0
+
+        /// A loss list may name a packet more than once. libsrt's sender loss
+        /// list keeps each sequence once, so one NAK costs at most one copy of
+        /// each packet we hold.
+        var answered = Set<UInt32>()
+        let holdOff = retransmitHoldOff
 
         while index < words.count {
             let word = words[index]
             let first = word & SrtSequence.maximum
             var last = first
 
-            if word & 0x8000_0000 != 0, index + 1 < words.count {
+            if word & 0x8000_0000 != 0 {
+                guard index + 1 < words.count else {
+                    statistics.naksIgnored += 1
+                    break
+                }
                 last = words[index + 1] & SrtSequence.maximum
                 index += 2
             } else {
                 index += 1
             }
 
-            /// A hostile or confused range must not walk the whole space.
-            let span = SrtSequence.length(from: first, to: last)
-            guard span > 0, span <= 8192 else { continue }
+            guard SrtSequence.compare(first, last) <= 0, SrtSequence.compare(last, newest) <= 0 else {
+                statistics.naksIgnored += 1
+                break
+            }
+
+            /// Whatever lies before the oldest packet we hold is gone, and
+            /// one DROPREQ says so. The walk covers the rest, so its length
+            /// is bounded by the send buffer and not by what the peer wrote.
+            guard let oldest = sendBuffer!.oldest, SrtSequence.compare(last, oldest) >= 0 else {
+                sendDropRequest(first: first, last: last, message: 0, send: send)
+                continue
+            }
 
             var sequence = first
-            var unknownFrom: UInt32?
+            if SrtSequence.compare(first, oldest) < 0 {
+                sendDropRequest(first: first, last: SrtSequence.decrement(oldest), message: 0, send: send)
+                sequence = oldest
+            }
 
-            for _ in 0..<span {
-                if let again = sendBuffer!.retransmission(of: sequence) {
-                    if let from = unknownFrom {
-                        sendDropRequest(first: from, last: SrtSequence.decrement(sequence), message: 0, header: header, send: send, metrics: metrics)
-                        unknownFrom = nil
-                    }
+            var unknownFrom: UInt32?
+            func closeUnknown(before sequence: UInt32) {
+                guard let from = unknownFrom else { return }
+                sendDropRequest(first: from, last: SrtSequence.decrement(sequence), message: 0, send: send)
+                unknownFrom = nil
+            }
+
+            for _ in 0..<SrtSequence.length(from: sequence, to: last) {
+                /// A packet this NAK has already had sent is not sent again,
+                /// and it ends a run of unknown ones like any other packet
+                /// we hold. Left open, that run would end in a DROPREQ for
+                /// packets that have just gone out.
+                let outcome: SendBuffer.Retransmission = answered.contains(sequence)
+                    ? .inFlight
+                    : sendBuffer!.retransmission(of: sequence, now: now, holdOff: holdOff)
+
+                switch outcome {
+                case .resend(let again):
+                    closeUnknown(before: sequence)
+                    answered.insert(sequence)
                     retransmit(again, send: send)
                     resent += 1
                     bytes += again.payload.count
-                } else if unknownFrom == nil {
-                    unknownFrom = sequence
+                case .inFlight:
+                    closeUnknown(before: sequence)
+                case .unknown:
+                    if unknownFrom == nil { unknownFrom = sequence }
                 }
                 sequence = SrtSequence.increment(sequence)
             }
 
             if let from = unknownFrom {
-                sendDropRequest(first: from, last: last, message: 0, header: header, send: send, metrics: metrics)
+                sendDropRequest(first: from, last: last, message: 0, send: send)
             }
         }
 
         statistics.send = sendBuffer!.statistics
-        if resent > 0 {
-            metrics.storeSocketMetric(header: header, socketId: socketId, receive: nil,
-                                      send: SrtMetricsModel(bytesCount: bytes, dataPacketCount: resent, nackCount: 1))
-        }
+    }
+
+    /// How long a retransmitted packet waits before it may go out again: the
+    /// round trip less four deviations, as libsrt's `checkRexmitRightTime`,
+    /// and nothing at all when the peer does not send periodic NAKs.
+    private var retransmitHoldOff: UInt32 {
+        guard let flags = srtFlags, SrtHandshakeFlags(rawValue: flags).contains(.periodicNak) else { return 0 }
+        let margin = 4 * UInt64(senderRttVariance)
+        return UInt64(senderRtt) > margin ? senderRtt - UInt32(margin) : 0
     }
 
     private func sendDropRequest(first: UInt32, last: UInt32, message: UInt32,
-                                 header: UdpHeader,
-                                 send: (SrtPacket, Data) -> Void,
-                                 metrics: SrtMetricsServiceProtocol) {
+                                 send: (SrtPacket, Data) -> Void) {
         var contents = Data(capacity: 8)
         contents.append(contentsOf: first.bytes)
         contents.append(contentsOf: last.bytes)
         let packet = SrtPacket(field1: ControlTypes.dropRequest.asField, field2: message, socketID: peerSocketId, contents: Data())
         send(packet, contents)
-        lastSent = clock.now
         statistics.dropRequestsSent += 1
-        metrics.storeSocketMetric(header: header, socketId: socketId, receive: nil,
-                                  send: SrtMetricsModel(bytesCount: 24, controlCount: 1))
     }
 
-    private func handleAckAck(_ ackAck: AckAckFrame) {
+    private func handleAckAck(_ ackAck: AckAckFrame, now: UInt32) {
 
         statistics.ackAcksReceived += 1
 
@@ -572,21 +659,24 @@ public final class SrtSocketContext {
             return
         }
 
-        let sample = SrtClock.elapsed(from: sent, to: clock.now)
+        let sample = SrtClock.elapsed(from: sent, to: now)
         guard sample > 0, sample < Self.maximumPlausibleRtt else { return }
 
         rtt.add(sample: sample)
         statistics.rttMicroseconds = rtt.rtt
         statistics.rttVarianceMicroseconds = rtt.variance
+
+        /// The ACKACK is libsrt's drift sample: the peer stamped it as it
+        /// sent it, and the round trip it closes says how much of any change
+        /// in its arrival time is the network.
+        buffer?.addDriftSample(peerTimestamp: ackAck.timestamp, arrival: now, rttMicroseconds: sample)
     }
 
     // MARK: Sending
 
     private func sendFullAck(_ sequence: UInt32,
                              now: UInt32,
-                             header: UdpHeader,
-                             send: (SrtPacket, Data) -> Void,
-                             metrics: SrtMetricsServiceProtocol) {
+                             send: (SrtPacket, Data) -> Void) {
 
         acknowledgementNumber &+= 1
         if acknowledgementNumber == 0 { acknowledgementNumber = 1 }
@@ -623,14 +713,10 @@ public final class SrtSocketContext {
         lastFullAck = now
         packetsSinceLightAck = 0
         statistics.acksSent += 1
-        metrics.storeSocketMetric(header: header, socketId: socketId, receive: nil,
-                                  send: SrtMetricsModel(ackCount: 1, bytesCount: ack.data.count, controlCount: 1))
     }
 
     /// A light ACK carries only the sequence number and asks for no ACKACK.
-    private func sendLightAck(header: UdpHeader,
-                              send: (SrtPacket, Data) -> Void,
-                              metrics: SrtMetricsServiceProtocol) {
+    private func sendLightAck(send: (SrtPacket, Data) -> Void) {
 
         guard let buffer else { return }
 
@@ -639,16 +725,12 @@ public final class SrtSocketContext {
 
         packetsSinceLightAck = 0
         statistics.lightAcksSent += 1
-        metrics.storeSocketMetric(header: header, socketId: socketId, receive: nil,
-                                  send: SrtMetricsModel(ackCount: 1, bytesCount: 20, controlCount: 1))
     }
 
     /// Loss list encoding: a lone sequence as is; a range as first with the
     /// top bit set, then last.
     private func sendNak(_ ranges: [ReceiveBuffer.LossRange],
-                         header: UdpHeader,
-                         send: (SrtPacket, Data) -> Void,
-                         metrics: SrtMetricsServiceProtocol) {
+                         send: (SrtPacket, Data) -> Void) {
 
         var list: [UInt32] = []
         for range in ranges {
@@ -669,15 +751,12 @@ public final class SrtSocketContext {
         send(packet, contents)
 
         statistics.naksSent += 1
-        metrics.storeSocketMetric(header: header, socketId: socketId, receive: nil,
-                                  send: SrtMetricsModel(bytesCount: 16 + contents.count, controlCount: 1, nackCount: 1))
     }
 
     // MARK: Delivery and rates
 
     private func release(now: UInt32,
                          header: UdpHeader,
-                         metrics: SrtMetricsServiceProtocol,
                          deliver: (SrtFrame) -> Void) {
 
         let ready = buffer!.drain(now: now)
@@ -694,13 +773,17 @@ public final class SrtSocketContext {
                 }
                 payload = opened
                 statistics.decryptedPackets += 1
+            } else if encryption != nil {
+                /// A socket with keys takes no clear packets, as libsrt does
+                /// since 1.5.4. It is dropped here rather than on arrival so
+                /// its sequence number is still acknowledged.
+                statistics.undecryptablePackets += 1
+                continue
             }
             bytes += payload.count
             deliver(SrtFrame(header: header, socketId: socketId, messageId: packet.messageNumber, payload: payload))
         }
 
-        metrics.storeSocketMetric(header: header, socketId: socketId,
-                                  receive: SrtMetricsModel(bytesCount: bytes, dataPacketCount: ready.count), send: nil)
         statistics.buffer = buffer!.statistics
     }
 

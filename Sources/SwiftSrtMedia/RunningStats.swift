@@ -43,6 +43,7 @@ public final class TransportStats: Sendable {
         var lastPacket: ContinuousClock.Instant?
         var lastUnit: ContinuousClock.Instant?
         var bytes = 0
+        var unitsDropped = 0
     }
 
     private let state = Mutex(State())
@@ -66,8 +67,13 @@ public final class TransportStats: Sendable {
         }
     }
 
-    public var snapshot: (packets: RunningStats, units: RunningStats, bytes: Int) {
-        state.withLock { ($0.packets, $0.units, $0.bytes) }
+    /// A unit let go because its consumer had fallen behind.
+    public func unitDropped() {
+        state.withLock { $0.unitsDropped += 1 }
+    }
+
+    public var snapshot: (packets: RunningStats, units: RunningStats, bytes: Int, unitsDropped: Int) {
+        state.withLock { ($0.packets, $0.units, $0.bytes, $0.unitsDropped) }
     }
 
     public static func milliseconds(_ duration: Duration) -> Double {

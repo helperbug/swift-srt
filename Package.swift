@@ -21,9 +21,10 @@ let package = Package(
     platforms: [
         .iOS(.v26),
         .macOS(.v26),
-        .tvOS(.v26),
-        .watchOS(.v26)
+        .tvOS(.v26)
     ],
+    /// The two libraries. The tools and SrtNetem are built for this package's
+    /// own use and its tests, and are not offered to others.
     products: [
         .library(
             name: "SwiftSrt",
@@ -31,24 +32,6 @@ let package = Package(
         .library(
             name: "SwiftSrtMedia",
             targets: ["SwiftSrtMedia"]),
-        .executable(
-            name: "srt-receive",
-            targets: ["srt-receive"]),
-        .executable(
-            name: "srt-send",
-            targets: ["srt-send"]),
-        .executable(
-            name: "srt-player",
-            targets: ["srt-player"]),
-        .executable(
-            name: "srt-testpattern",
-            targets: ["srt-testpattern"]),
-        .library(
-            name: "SrtNetem",
-            targets: ["SrtNetem"]),
-        .executable(
-            name: "srt-netem",
-            targets: ["srt-netem"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-docc-plugin", from: "1.1.0"),

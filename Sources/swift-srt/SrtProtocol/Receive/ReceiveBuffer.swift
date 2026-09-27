@@ -10,15 +10,15 @@
 
 import Foundation
 
-public struct ReceiveBuffer: Sendable {
+struct ReceiveBuffer: Sendable {
 
-    public struct Entry: Sendable {
-        public let packet: DataPacketFrame
+    struct Entry: Sendable {
+        let packet: DataPacketFrame
         /// Local clock reading when the packet arrived.
-        public let arrival: UInt32
+        let arrival: UInt32
     }
 
-    public enum InsertResult: Sendable, Equatable {
+    enum InsertResult: Sendable, Equatable {
         case stored
         case duplicate
         /// Before the delivery point; it was already dropped or delivered.
@@ -27,36 +27,25 @@ public struct ReceiveBuffer: Sendable {
         case overflow
     }
 
-    public struct LossRange: Sendable, Equatable {
-        public let first: UInt32
-        public let last: UInt32
+    struct LossRange: Sendable, Equatable {
+        let first: UInt32
+        let last: UInt32
         /// Local clock when the range was first noticed, for NAK pacing.
-        public var reported: UInt32
+        var reported: UInt32
     }
 
-    public struct Statistics: Sendable, Equatable {
-        public var received = 0
-        public var retransmitted = 0
-        public var duplicates = 0
-        public var belated = 0
-        public var overflowed = 0
-        public var lost = 0
-        public var dropped = 0
-        public var delivered = 0
-        public var bytesReceived = 0
-        public var bytesDelivered = 0
-    }
+    typealias Statistics = SrtReceiveStatistics
 
     /// Next sequence number to deliver. Everything before it is gone.
-    public private(set) var deliveryPoint: UInt32
+    private(set) var deliveryPoint: UInt32
 
     /// Highest sequence number seen so far, or nil until the first packet.
-    public private(set) var highest: UInt32?
+    private(set) var highest: UInt32?
 
-    public private(set) var statistics = Statistics()
+    private(set) var statistics = Statistics()
 
     /// Missing packets between the delivery point and the highest received.
-    public private(set) var lossList: [LossRange] = []
+    private(set) var lossList: [LossRange] = []
 
     private var entries: [UInt32: Entry] = [:]
     private let capacity: Int
@@ -66,30 +55,31 @@ public struct ReceiveBuffer: Sendable {
     /// delivers whatever is contiguous.
     private var peerTimestampBase: UInt32?
     private var arrivalBase: UInt32?
-    public let latencyMicroseconds: UInt32
+    let latencyMicroseconds: UInt32
 
     /// Drift tracing. The peer's clock and ours tick at slightly different
     /// rates; left alone, the delivery times walk away from the arrivals and
     /// either latency grows or packets go late. Every `driftSampleCount`
-    /// packets the average error is folded back into the arrival base.
+    /// samples the average error is folded back into the arrival base.
     private var driftAccumulator: Int64 = 0
+    private var firstRtt: UInt32?
     private var driftSamples = 0
-    public private(set) var driftMicroseconds: Int32 = 0
-    public private(set) var driftCorrections = 0
+    private(set) var driftMicroseconds: Int32 = 0
+    private(set) var driftCorrections = 0
     private static let driftSampleCount = 1000
 
-    public init(initialSequence: UInt32, capacity: Int = 8192, latencyMicroseconds: UInt32) {
+    init(initialSequence: UInt32, capacity: Int = 8192, latencyMicroseconds: UInt32) {
         deliveryPoint = initialSequence
         self.capacity = capacity
         self.latencyMicroseconds = latencyMicroseconds
     }
 
-    public var isEmpty: Bool { entries.isEmpty }
-    public var count: Int { entries.count }
+    var isEmpty: Bool { entries.isEmpty }
+    var count: Int { entries.count }
 
     // MARK: Insert
 
-    public mutating func insert(_ packet: DataPacketFrame, arrival: UInt32) -> InsertResult {
+    mutating func insert(_ packet: DataPacketFrame, arrival: UInt32) -> InsertResult {
 
         let sequence = packet.packetSequenceNumber
 
@@ -116,7 +106,6 @@ public struct ReceiveBuffer: Sendable {
 
         entries[sequence] = Entry(packet: packet, arrival: arrival)
         statistics.received += 1
-        traceDrift(packet: packet, arrival: arrival)
         statistics.bytesReceived += packet.payload.count
         if packet.retransmittedFlag {
             statistics.retransmitted += 1
@@ -125,7 +114,10 @@ public struct ReceiveBuffer: Sendable {
         /// A jump past the highest so far opens a hole; a fill closes part of one.
         if let previous = highest {
             if SrtSequence.compare(sequence, previous) > 0 {
-                let expected = SrtSequence.increment(previous)
+                /// A DROPREQ can move the delivery point past the highest
+                /// packet seen; nothing before the delivery point is a loss.
+                let next = SrtSequence.increment(previous)
+                let expected = SrtSequence.compare(next, deliveryPoint) < 0 ? deliveryPoint : next
                 if SrtSequence.compare(sequence, expected) > 0 {
                     let gap = SrtSequence.length(from: expected, to: SrtSequence.decrement(sequence))
                     statistics.lost += gap
@@ -148,19 +140,26 @@ public struct ReceiveBuffer: Sendable {
         return .stored
     }
 
-    /// Error between when a packet arrived and when the timeline said it
-    /// would. Only original transmissions count: a retransmission arrives
-    /// late by definition.
-    private mutating func traceDrift(packet: DataPacketFrame, arrival: UInt32) {
-        guard !packet.retransmittedFlag, let peerTimestampBase, let arrivalBase else { return }
+    /// One drift sample, as libsrt's CTsbpdTime::addDriftSample takes them
+    /// from each ACKACK: when the peer sent it, on its clock, against when it
+    /// reached us, on ours. Half of any change in the round trip since the
+    /// first sample is the network, not the clocks, and comes off. At one
+    /// ACKACK per 10 ms, 1000 samples are about ten seconds, long enough that
+    /// jitter averages out and the timeline follows only the clocks.
+    mutating func addDriftSample(peerTimestamp: UInt32, arrival: UInt32, rttMicroseconds: UInt32) {
+        guard let peerTimestampBase, let arrivalBase else { return }
 
-        let expected = arrivalBase &+ (packet.timestamp &- peerTimestampBase)
-        driftAccumulator += Int64(Int32(bitPattern: arrival &- expected))
+        let firstRtt = self.firstRtt ?? rttMicroseconds
+        self.firstRtt = firstRtt
+
+        let expected = arrivalBase &+ (peerTimestamp &- peerTimestampBase)
+        let networkChange = (Int64(rttMicroseconds) - Int64(firstRtt)) / 2
+        driftAccumulator += Int64(Int32(bitPattern: arrival &- expected)) - networkChange
         driftSamples += 1
 
         guard driftSamples >= Self.driftSampleCount else { return }
 
-        let average = Int32(driftAccumulator / Int64(driftSamples))
+        let average = Int32(clamping: driftAccumulator / Int64(driftSamples))
         driftMicroseconds = average
         self.arrivalBase = arrivalBase &+ UInt32(bitPattern: average)
         driftCorrections += 1
@@ -172,7 +171,7 @@ public struct ReceiveBuffer: Sendable {
 
     /// When `sequence` is due to be handed up, on our clock. Nil before the
     /// first packet has anchored the timeline.
-    public func deliveryTime(of packet: DataPacketFrame) -> UInt32? {
+    func deliveryTime(of packet: DataPacketFrame) -> UInt32? {
         guard let peerTimestampBase, let arrivalBase else { return nil }
         let sincePeerBase = packet.timestamp &- peerTimestampBase
         return arrivalBase &+ sincePeerBase &+ latencyMicroseconds
@@ -180,7 +179,7 @@ public struct ReceiveBuffer: Sendable {
 
     /// In-order packets whose delivery time has passed. Stops at the first
     /// hole; see `dropExpired` for what happens when a hole is not filled.
-    public mutating func drain(now: UInt32) -> [DataPacketFrame] {
+    mutating func drain(now: UInt32) -> [DataPacketFrame] {
 
         var delivered: [DataPacketFrame] = []
 
@@ -205,7 +204,7 @@ public struct ReceiveBuffer: Sendable {
     /// after it is already overdue, give up on the hole so playback continues.
     /// Returns how many sequence numbers were skipped.
     @discardableResult
-    public mutating func dropExpired(now: UInt32) -> Int {
+    mutating func dropExpired(now: UInt32) -> Int {
 
         guard entries[deliveryPoint] == nil, let highest else { return 0 }
         guard SrtSequence.compare(deliveryPoint, highest) <= 0 else { return 0 }
@@ -223,34 +222,57 @@ public struct ReceiveBuffer: Sendable {
         }
 
         let skipped = SrtSequence.offset(from: deliveryPoint, to: candidate)
-        for _ in 0..<skipped {
-            removeFromLoss(deliveryPoint)
-            deliveryPoint = SrtSequence.increment(deliveryPoint)
-        }
+        removeFromLoss(from: deliveryPoint, to: SrtSequence.decrement(candidate))
+        deliveryPoint = candidate
         statistics.dropped += skipped
         return skipped
     }
 
-    /// The sender asked us to forget a range (DROPREQ).
-    public mutating func drop(from first: UInt32, to last: UInt32) {
-        var sequence = first
-        while SrtSequence.compare(sequence, last) <= 0 {
-            if SrtSequence.compare(sequence, deliveryPoint) >= 0, entries[sequence] == nil {
-                removeFromLoss(sequence)
-                statistics.dropped += 1
+    /// The sender asked us to forget a range (DROPREQ). Packets already held
+    /// stay and are delivered; only the missing ones are given up on.
+    ///
+    /// As libsrt's `CRcvBuffer::dropMessage`, a range wholly behind the
+    /// delivery point, or starting beyond what the buffer can hold, is
+    /// ignored, and one reaching past the buffer is cut at its end.
+    mutating func drop(from first: UInt32, to last: UInt32) {
+        guard SrtSequence.compare(first, last) <= 0,
+              SrtSequence.compare(last, deliveryPoint) >= 0 else { return }
+
+        let start = SrtSequence.compare(first, deliveryPoint) < 0 ? deliveryPoint : first
+        guard SrtSequence.offset(from: deliveryPoint, to: start) < capacity else { return }
+        let end = SrtSequence.offset(from: deliveryPoint, to: last) < capacity
+            ? last
+            : SrtSequence.increment(deliveryPoint, by: capacity - 1)
+
+        removeFromLoss(from: start, to: end)
+
+        /// A range reaching past the newest packet seen moves that mark, so
+        /// the next arrival does not report the range as a fresh gap.
+        let seen = highest ?? SrtSequence.decrement(deliveryPoint)
+        let reachesPastSeen = SrtSequence.compare(start, SrtSequence.increment(seen)) <= 0
+            && SrtSequence.compare(end, seen) > 0
+
+        /// Skip the hole at the delivery point, stopping at a packet we hold.
+        /// Nothing is held beyond `seen`, so the walk ends there.
+        if start == deliveryPoint {
+            let from = deliveryPoint
+            let ceiling = SrtSequence.compare(end, seen) < 0 ? end : seen
+            while SrtSequence.compare(deliveryPoint, ceiling) <= 0, entries[deliveryPoint] == nil {
+                deliveryPoint = SrtSequence.increment(deliveryPoint)
             }
-            if sequence == last { break }
-            sequence = SrtSequence.increment(sequence)
+            if SrtSequence.compare(deliveryPoint, seen) > 0, reachesPastSeen {
+                deliveryPoint = SrtSequence.increment(end)
+            }
+            statistics.dropped += SrtSequence.offset(from: from, to: deliveryPoint)
         }
-        if SrtSequence.compare(deliveryPoint, first) >= 0, SrtSequence.compare(deliveryPoint, last) <= 0 {
-            deliveryPoint = SrtSequence.increment(last)
-        }
+
+        if reachesPastSeen, highest != nil { highest = end }
     }
 
     // MARK: ACK support
 
     /// First sequence number not yet received in order: what an ACK reports.
-    public var acknowledgeSequence: UInt32 {
+    var acknowledgeSequence: UInt32 {
         var sequence = deliveryPoint
         while entries[sequence] != nil {
             sequence = SrtSequence.increment(sequence)
@@ -259,7 +281,7 @@ public struct ReceiveBuffer: Sendable {
     }
 
     /// Packets we could still take before overflowing.
-    public var availableCapacity: Int {
+    var availableCapacity: Int {
         guard let highest else { return capacity }
         return max(0, capacity - SrtSequence.offset(from: deliveryPoint, to: highest) - 1)
     }
@@ -267,7 +289,7 @@ public struct ReceiveBuffer: Sendable {
     // MARK: Loss list
 
     /// Ranges not reported within `interval` of `now`, marked as reported.
-    public mutating func lossesToReport(now: UInt32, interval: UInt32) -> [LossRange] {
+    mutating func lossesToReport(now: UInt32, interval: UInt32) -> [LossRange] {
         var due: [LossRange] = []
         for index in lossList.indices {
             let range = lossList[index]
@@ -277,6 +299,25 @@ public struct ReceiveBuffer: Sendable {
             }
         }
         return due
+    }
+
+    /// Forgets every loss record inside `first...last`, trimming ranges that
+    /// straddle an end.
+    private mutating func removeFromLoss(from first: UInt32, to last: UInt32) {
+        var kept: [LossRange] = []
+        for range in lossList {
+            if SrtSequence.compare(range.last, first) < 0 || SrtSequence.compare(range.first, last) > 0 {
+                kept.append(range)
+                continue
+            }
+            if SrtSequence.compare(range.first, first) < 0 {
+                kept.append(LossRange(first: range.first, last: SrtSequence.decrement(first), reported: range.reported))
+            }
+            if SrtSequence.compare(range.last, last) > 0 {
+                kept.append(LossRange(first: SrtSequence.increment(last), last: range.last, reported: range.reported))
+            }
+        }
+        lossList = kept
     }
 
     private mutating func removeFromLoss(_ sequence: UInt32) {

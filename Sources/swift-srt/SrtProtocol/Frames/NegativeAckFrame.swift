@@ -17,44 +17,41 @@
 import Foundation
 
 /// Negative acknowledgment (NAK) control packets are used to signal failed data packet deliveries. The receiver notifies the sender about lost data packets by sending a NAK packet that contains a list of sequence numbers for those lost packets.
-public struct NegativeAckFrame: ByteFrame {
-    func makePacket(socketId: UInt32) -> SrtPacket {
-        return .blank
-    }
-    public let data: Data
+struct NegativeAckFrame: ByteFrame {
+    let data: Data
 
     /// The packet type value of a NAK control packet is "1".
-    public var isControl: Bool {
+    var isControl: Bool {
         (data[0] & 0b10000000) != 0
     }
 
     /// The control type value of a NAK control packet is "3".
-    public var controlType: UInt16 {
+    var controlType: UInt16 {
         UInt16(data.prefix(2).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian) & 0x7FFF
     }
 
     /// Reserved for future use, always 0.
-    public var reserved: UInt16 {
+    var reserved: UInt16 {
         data.subdata(in: 2..<4).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian
     }
 
     /// Reserved for future definition.
-    public var typeSpecificInformation: UInt32 {
+    var typeSpecificInformation: UInt32 {
         data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// Timestamp of the NAK packet.
-    public var timestamp: UInt32 {
+    var timestamp: UInt32 {
         data.subdata(in: 8..<12).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// Destination SRT Socket ID.
-    public var destinationSocketID: UInt32 {
+    var destinationSocketID: UInt32 {
         data.subdata(in: 12..<16).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// Control Information Field (CIF) that includes a list of lost packet sequence numbers.
-    public var lossList: [UInt32] {
+    var lossList: [UInt32] {
         // Parsing the loss list, assuming starting at byte index 16.
         // Actual implementation would depend on the specific encoding of the list.
         var losses = [UInt32]()
@@ -68,33 +65,11 @@ public struct NegativeAckFrame: ByteFrame {
     }
 
     /// Constructor for initializing with data.
-    public init?(_ bytes: Data) {
+    init?(_ bytes: Data) {
         guard bytes.count >= 16 else { return nil }
-        self.data = bytes
+        /// A slice keeps the indices of the buffer it was cut from, and the
+        /// fields are read at offsets counted from zero. The copy starts there.
+        self.data = Data(bytes)
     }
 
-    /// Constructor for creating a NAK frame to be sent over the network.
-    public init(
-        isControl: Bool,
-        controlType: UInt16,
-        reserved: UInt16 = 0,
-        typeSpecificInformation: UInt32 = 0,
-        timestamp: UInt32,
-        destinationSocketID: UInt32,
-        lossList: [UInt32]
-    ) {
-        var data = Data(capacity: 16 + lossList.count * 4)
-        let header = UInt16(isControl ? 0x8000 : 0x0000) | (controlType & 0x7FFF)
-        data.append(contentsOf: withUnsafeBytes(of: header.bigEndian, Array.init))
-        data.append(contentsOf: withUnsafeBytes(of: reserved.bigEndian, Array.init))
-        data.append(contentsOf: withUnsafeBytes(of: typeSpecificInformation.bigEndian, Array.init))
-        data.append(contentsOf: withUnsafeBytes(of: timestamp.bigEndian, Array.init))
-        data.append(contentsOf: withUnsafeBytes(of: destinationSocketID.bigEndian, Array.init))
-        
-        for number in lossList {
-            data.append(contentsOf: withUnsafeBytes(of: number.bigEndian, Array.init))
-        }
-
-        self.data = data
-    }
 }

@@ -8,19 +8,26 @@
 
 import Foundation
 
-public struct RttEstimator: Sendable {
+struct RttEstimator: Sendable {
 
     /// Microseconds.
-    public private(set) var rtt: UInt32
-    public private(set) var variance: UInt32
-    public private(set) var samples = 0
+    private(set) var rtt: UInt32
+    private(set) var variance: UInt32
+    private(set) var samples = 0
 
-    public init(initialRtt: UInt32 = 100_000, initialVariance: UInt32 = 50_000) {
+    /// Ten seconds. Anything beyond this is a wrapped or reordered timestamp,
+    /// or a peer making numbers up, not a round trip. Held to this, none of the
+    /// sums below can leave 32 bits.
+    static let maximumSample: UInt32 = 10_000_000
+
+    init(initialRtt: UInt32 = 100_000, initialVariance: UInt32 = 50_000) {
         rtt = initialRtt
         variance = initialVariance
     }
 
-    public mutating func add(sample: UInt32) {
+    mutating func add(sample: UInt32) {
+        guard sample > 0, sample <= Self.maximumSample else { return }
+
         samples += 1
 
         if samples == 1 {
@@ -36,7 +43,7 @@ public struct RttEstimator: Sendable {
 
     /// How long to wait before asking again for something already asked for.
     /// Half of RTT + 4 RTTVar, floored so a fast link does not NAK-storm.
-    public var nakInterval: UInt32 {
+    var nakInterval: UInt32 {
         max(20_000, (rtt + 4 * variance) / 2)
     }
 }

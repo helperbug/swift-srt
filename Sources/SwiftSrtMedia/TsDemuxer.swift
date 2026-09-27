@@ -10,7 +10,8 @@
 
 import Foundation
 
-/// Stream types carried in a PMT, limited to what this package can present.
+/// Stream types carried in a PMT that this package demultiplexes. Video is
+/// presented; audio is handed over as raw PES payload.
 public enum ElementaryStreamType: UInt8, Sendable {
     case h264 = 0x1B
     case hevc = 0x24
@@ -31,10 +32,26 @@ public struct AccessUnit: Sendable {
     public let pid: UInt16
     public let streamType: ElementaryStreamType
     /// Presentation timestamp in 90 kHz ticks, if the PES header carried one.
-    public let presentationTimeStamp: UInt64?
-    /// Decode timestamp in 90 kHz ticks, if the PES header carried one.
-    public let decodeTimeStamp: UInt64?
+    /// The first is as sent; later ones carry on past the 33-bit wrap, every
+    /// 26.5 hours, instead of starting again at zero.
+    public let presentationTimeStamp: Int64?
+    /// Decode timestamp in 90 kHz ticks, if the PES header carried one, on
+    /// the same timeline.
+    public let decodeTimeStamp: Int64?
     public let data: Data
+    /// True for the first unit completed on its PID after packets were lost.
+    /// The picture it belongs to, or one it refers to, may be damaged.
+    public let followsLoss: Bool
+
+    public init(pid: UInt16, streamType: ElementaryStreamType, presentationTimeStamp: Int64?, decodeTimeStamp: Int64?,
+                data: Data, followsLoss: Bool = false) {
+        self.pid = pid
+        self.streamType = streamType
+        self.presentationTimeStamp = presentationTimeStamp
+        self.decodeTimeStamp = decodeTimeStamp
+        self.data = data
+        self.followsLoss = followsLoss
+    }
 }
 
 /// Turns a stream of 188-byte transport packets into access units.
@@ -72,13 +89,31 @@ public final class TsDemuxer {
     /// Last continuity counter seen per PID, for discontinuity detection.
     private var continuity: [UInt16: UInt8] = [:]
 
+    /// PIDs that lost packets since their last completed unit.
+    private var lossPending: Set<UInt16> = []
+
+    /// The last decode time handed out, on the extended timeline. One for
+    /// the whole demuxer, so audio and video stay on the same timeline when
+    /// the wrap falls between them.
+    private var timeReference: Int64?
+
+    /// The largest PES payload assembled; a longer one is dropped.
+    public let maximumUnitSize: Int
+
     /// Number of packets dropped because the continuity counter jumped.
     private(set) public var discontinuities = 0
+
+    /// Number of units dropped for growing past `maximumUnitSize`.
+    private(set) public var oversizedUnits = 0
 
     /// Number of transport packets consumed.
     private(set) public var packetsProcessed = 0
 
-    public init() { }
+    /// 8 MB is room for a 4K keyframe; a sender that never starts a new
+    /// unit cannot make the receiver hold more than this per PID.
+    public init(maximumUnitSize: Int = 8 * 1024 * 1024) {
+        self.maximumUnitSize = maximumUnitSize
+    }
 
     /// Feeds bytes in and returns any access units they completed.
     public func append(_ data: Data) -> [AccessUnit] {
@@ -88,9 +123,7 @@ public final class TsDemuxer {
         var units: [AccessUnit] = []
 
         while let packet = nextPacket() {
-            if let unit = process(packet: packet) {
-                units.append(unit)
-            }
+            units.append(contentsOf: process(packet: packet))
         }
 
         compact()
@@ -113,9 +146,10 @@ public final class TsDemuxer {
         }
     }
 
-    /// Flushes any PES payload still being assembled. A PES packet with no
-    /// declared length is only complete when the next one starts, so the tail of
-    /// a stream needs an explicit flush.
+    /// Flushes any PES payload still being assembled. A unit with a declared
+    /// length completes as soon as it has that many bytes; one with length 0,
+    /// which is usual for video, only when the next one starts, so the tail
+    /// of a stream needs an explicit flush.
     public func flush() -> [AccessUnit] {
 
         var units: [AccessUnit] = []
@@ -156,7 +190,7 @@ public final class TsDemuxer {
 
     // MARK: Transport layer
 
-    private func process(packet: Data) -> AccessUnit? {
+    private func process(packet: Data) -> [AccessUnit] {
 
         let bytes = [UInt8](packet)
 
@@ -165,13 +199,13 @@ public final class TsDemuxer {
         let adaptationControl = (bytes[3] & 0x30) >> 4
         let counter = bytes[3] & 0x0F
 
-        guard pid != Self.nullPid else { return nil }
+        guard pid != Self.nullPid else { return [] }
 
         /// Work out where the payload starts, stepping over any adaptation field.
         var offset = 4
 
         if adaptationControl == 0b10 || adaptationControl == 0b11 {
-            guard offset < bytes.count else { return nil }
+            guard offset < bytes.count else { return [] }
             let adaptationLength = Int(bytes[offset])
             offset += 1 + adaptationLength
         }
@@ -179,7 +213,7 @@ public final class TsDemuxer {
         /// 0b10 is adaptation only, so there is nothing further to read.
         guard adaptationControl == 0b01 || adaptationControl == 0b11,
               offset < bytes.count else {
-            return nil
+            return []
         }
 
         /// A repeated counter is a duplicate packet; a jump means loss. Only
@@ -187,12 +221,14 @@ public final class TsDemuxer {
         if let previous = continuity[pid] {
             let expected = (previous &+ 1) & 0x0F
             if counter == previous {
-                return nil
+                return []
             }
             if counter != expected {
                 discontinuities += 1
-                /// Drop whatever was half assembled: it is now incomplete.
+                /// Drop whatever was half assembled: it is now incomplete,
+                /// and the next unit on this PID is marked.
                 pending[pid] = nil
+                lossPending.insert(pid)
             }
         }
         continuity[pid] = counter
@@ -201,15 +237,15 @@ public final class TsDemuxer {
 
         if pid == Self.patPid {
             parsePat(payload: payload, payloadUnitStart: payloadUnitStart)
-            return nil
+            return []
         }
 
         if let pmtPid, pid == pmtPid {
             parsePmt(payload: payload, payloadUnitStart: payloadUnitStart)
-            return nil
+            return []
         }
 
-        guard let streamType = streams[pid] else { return nil }
+        guard let streamType = streams[pid] else { return [] }
 
         return assemble(pid: pid,
                         streamType: streamType,
@@ -296,31 +332,59 @@ public final class TsDemuxer {
 
     // MARK: PES assembly
 
-    /// A PES payload runs from one payload-unit-start to the next, so a new start
-    /// both emits the previous unit and begins the next.
+    /// A unit that declares its length is complete once it has that many
+    /// bytes. One that declares 0 runs to the next payload-unit-start, so a
+    /// new start emits the previous unit and begins the next. One packet can
+    /// do both.
     private func assemble(pid: UInt16,
                           streamType: ElementaryStreamType,
                           payload: Data,
-                          payloadUnitStart: Bool) -> AccessUnit? {
+                          payloadUnitStart: Bool) -> [AccessUnit] {
 
-        var completed: AccessUnit?
+        var completed: [AccessUnit] = []
 
         if payloadUnitStart {
 
-            if let previous = pending[pid] {
-                completed = makeAccessUnit(pid: pid, streamType: streamType, pes: previous)
+            if let previous = pending[pid], let unit = makeAccessUnit(pid: pid, streamType: streamType, pes: previous) {
+                completed.append(unit)
             }
 
             pending[pid] = payload
 
         } else {
 
-            guard pending[pid] != nil else { return nil }
-            pending[pid]?.append(payload)
+            /// Read the count, not the value, so the append below does not
+            /// copy the whole unit.
+            guard let count = pending[pid]?.count else { return [] }
 
+            guard count + payload.count <= maximumUnitSize else {
+                pending[pid] = nil
+                oversizedUnits += 1
+                return []
+            }
+
+            pending[pid]?.append(payload)
+        }
+
+        if let pes = pending[pid], let length = Self.declaredLength(of: pes), pes.count >= 6 + length {
+            pending[pid] = nil
+            /// Whatever follows the declared length is stuffing.
+            if let unit = makeAccessUnit(pid: pid, streamType: streamType, pes: pes.prefix(6 + length)) {
+                completed.append(unit)
+            }
         }
 
         return completed
+    }
+
+    /// PES_packet_length, when the unit starts with a PES header and it is
+    /// not 0.
+    private static func declaredLength(of pes: Data) -> Int? {
+        guard pes.count >= 6 else { return nil }
+        let start = pes.startIndex
+        guard pes[start] == 0x00, pes[start + 1] == 0x00, pes[start + 2] == 0x01 else { return nil }
+        let length = Int(pes[start + 4]) << 8 | Int(pes[start + 5])
+        return length == 0 ? nil : length
     }
 
     /// Parses the PES header off the front and returns the elementary bytes.
@@ -340,18 +404,21 @@ public final class TsDemuxer {
 
         guard payloadStart <= bytes.count else { return nil }
 
-        var pts: UInt64?
-        var dts: UInt64?
+        /// A timestamp is read only from inside the header that declares it.
+        let rawPts = flags & 0x80 != 0 && headerLength >= 5 ? Self.readTimeStamp(bytes, at: 9) : nil
+        let rawDts = flags & 0xC0 == 0xC0 && headerLength >= 10 ? Self.readTimeStamp(bytes, at: 14) : nil
 
-        let hasPts = flags & 0x80 != 0
-        let hasDts = flags & 0x40 != 0
+        var pts: Int64?
+        var dts: Int64?
 
-        if hasPts, bytes.count >= 14 {
-            pts = Self.readTimeStamp(bytes, at: 9)
-        }
-
-        if hasPts, hasDts, bytes.count >= 19 {
-            dts = Self.readTimeStamp(bytes, at: 14)
+        /// The decode time is extended from the last one handed out, and the
+        /// presentation time from its own unit's decode time, so a B-frame
+        /// whose two times straddle the wrap stays consistent.
+        if let rawDecode = rawDts ?? rawPts {
+            let decode = Self.extend(rawDecode, from: timeReference ?? Int64(rawDecode))
+            timeReference = decode
+            if rawDts != nil { dts = decode }
+            pts = rawPts.map { Self.extend($0, from: decode) }
         }
 
         return AccessUnit(
@@ -359,8 +426,20 @@ public final class TsDemuxer {
             streamType: streamType,
             presentationTimeStamp: pts,
             decodeTimeStamp: dts,
-            data: Data(bytes[payloadStart...])
+            data: Data(bytes[payloadStart...]),
+            followsLoss: lossPending.remove(pid) != nil
         )
+    }
+
+    /// Places a 33-bit timestamp on the extended timeline: the value nearest
+    /// `reference` that it can stand for. Steps of up to 13 hours either way
+    /// are taken as they are; the wrap is not a step back of 26.5 hours.
+    static func extend(_ raw: UInt64, from reference: Int64) -> Int64 {
+        let period: Int64 = 1 << 33
+        var delta = (Int64(raw) - reference) % period
+        if delta < 0 { delta += period }
+        if delta >= period / 2 { delta -= period }
+        return reference + delta
     }
 
     /// A PES timestamp is 33 bits split across five bytes with marker bits between.

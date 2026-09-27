@@ -42,52 +42,14 @@ enum SrtCallerStates {
         }
     }
 
-    var color: String {
-        switch self {
-        case .start:
-            return "Blue"
-        case .inductionRequesting:
-            return "Orange"
-        case .inducted:
-            return "Green"
-        case .conclusionRequesting:
-            return "Yellow"
-        case .active:
-            return "Green"
-        case .shutdown:
-            return "Red"
-        case .error:
-            return "Red"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .start:
-            return "arrow.right.circle"
-        case .inductionRequesting:
-            return "arrow.triangle.2.circlepath"
-        case .inducted:
-            return "checkmark.circle"
-        case .conclusionRequesting:
-            return "paperplane.circle"
-        case .active:
-            return "waveform.circle"
-        case .shutdown:
-            return "power.circle"
-        case .error:
-            return "xmark.octagon"
-        }
-    }
-    
     var instance: SrtCallerState {
         switch self {
         case .start:
-            return StrCallerStartState()
+            return SrtCallerStartState()
         case .inductionRequesting:
             return SrtCallerInductionRequestingState()
         case .inducted:
-            return StrCallerInductedState()
+            return SrtCallerInductedState()
         case .conclusionRequesting:
             return SrtCallerConclusionRequestingState()
         case .active:

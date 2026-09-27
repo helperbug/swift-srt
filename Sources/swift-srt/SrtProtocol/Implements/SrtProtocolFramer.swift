@@ -16,9 +16,12 @@
 
 import Foundation
 import Network
+import os
+
+private let framerLog = Logger(subsystem: "swift-srt", category: "Framer")
 
 class SrtProtocolFramer: NWProtocolFramerImplementation {
-    required public init(framer: NWProtocolFramer.Instance) { }
+    required init(framer: NWProtocolFramer.Instance) { }
     
     static let label: String = "SrtProtocolFramer"
     static let definition = NWProtocolFramer.Definition(implementation: SrtProtocolFramer.self)
@@ -37,12 +40,17 @@ class SrtProtocolFramer: NWProtocolFramerImplementation {
     
     func handleInput(framer: NWProtocolFramer.Instance) -> Int {
         while true {
-            var decodedSrtHeader: SrtPacketHeader? = nil
             var srtPacket: SrtPacket? = nil
+            var bodyLength = 0
 
             let headerSize = 16
             
-            let input = framer.parseInput(minimumIncompleteLength: 0, maximumLength: 2048) {
+            /// One UDP datagram is one SRT packet, so the framer has to be
+            /// shown all of it. With a smaller limit it delivers what it was
+            /// shown, and this loop parses the rest of the datagram as a
+            /// second packet. Whether the packet is too long to be one is
+            /// for the connection to say.
+            let input = framer.parseInput(minimumIncompleteLength: 0, maximumLength: 65535) {
                 (buffer, isComplete) -> Int in
                 
                 guard let buffer else {
@@ -54,21 +62,18 @@ class SrtProtocolFramer: NWProtocolFramerImplementation {
                     return headerSize
                 }
                 
-                // Convert UnsafeMutableRawBufferPointer to UnsafeRawBufferPointer
-                let rawBuffer = UnsafeRawBufferPointer(buffer)
-                decodedSrtHeader = SrtPacketHeader(rawBuffer)
-                srtPacket = .init(data: Data(rawBuffer))
+                /// The whole datagram is kept with the packet; what follows
+                /// the header is delivered as its body.
+                srtPacket = .init(data: Data(UnsafeRawBufferPointer(buffer)))
+                bodyLength = count - headerSize
                 return headerSize
             }
-            
-            guard input,
-                  let srtPacket = srtPacket,
-                  let srtHeader = decodedSrtHeader else {
+
+            guard input, let srtPacket else {
                 return headerSize
             }
-            
+
             let message = NWProtocolFramer.Message(srtPacket: srtPacket)
-            let bodyLength = srtHeader.contentLength
             
             if !framer.deliverInputNoCopy(length: bodyLength, message: message, isComplete: true) {
                 return headerSize
@@ -93,7 +98,7 @@ class SrtProtocolFramer: NWProtocolFramerImplementation {
 
         } catch {
 
-            print("Error writing output no copy: \(error)")
+            framerLog.error("Could not write a packet out: \(error, privacy: .public)")
 
         }
     }

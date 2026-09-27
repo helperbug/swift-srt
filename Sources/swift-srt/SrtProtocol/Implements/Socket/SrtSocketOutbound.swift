@@ -10,15 +10,26 @@ import Foundation
 /// task owns the socket, so the engine stays single-owner.
 public struct SrtSocketOutbound: Sendable {
 
-    private let inbox: AsyncStream<SrtSocketEvent>.Continuation
+    private let inbox: SocketInbox
 
-    init(inbox: AsyncStream<SrtSocketEvent>.Continuation) {
+    init(inbox: SocketInbox) {
         self.inbox = inbox
     }
 
     /// Queues one payload. For MPEG-TS this is one or more whole 188 byte
     /// packets, at most the negotiated payload size per call.
-    public func send(_ payload: Data) {
+    ///
+    /// `.overflowed` means the socket's owner is not keeping up: the payload
+    /// was queued and the oldest event waiting was let go. `.closed` means the
+    /// socket is gone and nothing will be sent.
+    @discardableResult
+    public func send(_ payload: Data) -> SrtSendResult {
         inbox.yield(.send(payload))
+    }
+
+    /// Closes the socket after everything queued before this has been sent.
+    /// The peer is told with a SHUTDOWN.
+    public func close() {
+        inbox.yield(.close)
     }
 }

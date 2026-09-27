@@ -26,14 +26,15 @@ struct ConnectionSetupState: ConnectionState {
         switch state {
         case .preparing:
             /// Already started; calling start() again on a live NWConnection traps.
-            context.log("Connection preparing")
+            context.log(.debug, "Connection preparing")
             return nil
 
         case .ready:
             return confined.set(.ready).auto(&confined, context)
 
         case .failed(let error):
-            context.log("Connection failed during setup: \(error)")
+            context.log(.error, "Connection failed during setup: \(error)")
+            confined.closeReason = .transportFailed(error)
             return confined.set(.failed).auto(&confined, context)
 
         case .cancelled:

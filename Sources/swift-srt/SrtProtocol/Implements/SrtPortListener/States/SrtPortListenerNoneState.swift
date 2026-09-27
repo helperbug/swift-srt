@@ -1,5 +1,5 @@
 //
-//  ListenerNoneState.swift
+//  SrtPortListenerNoneState.swift
 //  swift-srt
 //
 //  Created by Ben Waidhofer on 6/15/2024.
@@ -21,7 +21,7 @@ import Network
 
 struct SrtPortListenerNoneState: SrtPortListenerState {
 
-    let name: SrtPortListnerStates = .none
+    let name: SrtPortListenerStates = .none
 
     func onStateChanged(_ confined: inout SrtPortListenerContext.Confined, _ context: SrtPortListenerContext, state: NWListener.State) {
 
@@ -29,7 +29,7 @@ struct SrtPortListenerNoneState: SrtPortListenerState {
         case .ready:
             context.transition(&confined, to: .ready)
         case .failed(let error):
-            context.log("Listener failed: \(error)")
+            context.log(.error, "Listener failed: \(error)")
             context.transition(&confined, to: .error)
         default:
             break
@@ -39,7 +39,7 @@ struct SrtPortListenerNoneState: SrtPortListenerState {
     func auto(_ confined: inout SrtPortListenerContext.Confined, _ context: SrtPortListenerContext) {
 
         do {
-            let listener = try NWListener(using: SrtPortListenerContext.parameters, on: context.port)
+            let listener = try context.makeListener()
 
             /// Both handlers are delivered on `context.queue`.
             listener.newConnectionHandler = { [weak context] connection in
@@ -54,7 +54,7 @@ struct SrtPortListenerNoneState: SrtPortListenerState {
             listener.start(queue: context.queue)
 
         } catch {
-            context.log("Could not bind port \(context.port): \(error)")
+            context.log(.error, "Could not bind port \(context.port): \(error)")
             context.transition(&confined, to: .error)
         }
     }

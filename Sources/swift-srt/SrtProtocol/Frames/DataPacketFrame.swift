@@ -17,70 +17,71 @@
 import Foundation
 
 /// Data packets are used to transmit the actual content in SRT protocol
-public struct DataPacketFrame: ByteFrame {
+struct DataPacketFrame: ByteFrame {
 
-    
     /// Byte representation of the frame
-    public let data: Data
+    let data: Data
 
     /// Packet Type: 1 bit, value = 0. The packet type value of a data packet is "0".
-    public var isData: Bool {
+    var isData: Bool {
         return (data[0] & 0b10000000) == 0
     }
 
     /// The sequential number of the data packet. Range [0; 2^31 - 1].
-    public var packetSequenceNumber: UInt32 {
+    var packetSequenceNumber: UInt32 {
         let val = data.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian & 0x7FFFFFFF
         
         return val
     }
 
     /// This field indicates the position of the data packet in the message. The value "10b" (binary) means the first packet of the message. "00b" indicates a packet in the middle. "01b" designates the last packet. If a single data packet forms the whole message, the value is "11b".
-    public var packetPosition: UInt8 {
+    var packetPosition: UInt8 {
         return (data[4] & 0b11000000) >> 6
     }
 
     /// Indicates whether the message should be delivered by the receiver in order (1) or not (0). Certain restrictions apply depending on the data transmission mode used (Section 4.2).
-    public var orderFlag: Bool {
+    var orderFlag: Bool {
         return (data[4] & 0b00100000) != 0
     }
 
     /// Key-based Encryption Flag. The flag bits indicate whether or not data is encrypted. The value "00b" (binary) means data is not encrypted. "01b" indicates that data is encrypted with an even key, and "10b" is used for odd key encryption. Refer to Section 6. The value "11b" is only used in control packets.
-    public var encryptionFlags: UInt8 {
+    var encryptionFlags: UInt8 {
         return (data[4] & 0b00011000) >> 3
     }
 
     /// This flag is clear when a packet is transmitted the first time. The flag is set to "1" when a packet is retransmitted.
-    public var retransmittedFlag: Bool {
+    var retransmittedFlag: Bool {
         return (data[4] & 0b00000100) != 0
     }
 
     /// The sequential number of consecutive data packets that form a message (see PP field).
-    public var messageNumber: UInt32 {
+    var messageNumber: UInt32 {
         return data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian & 0x03FFFFFF
     }
 
-    public var timestamp: UInt32 {
+    var timestamp: UInt32 {
         return data.subdata(in: 8..<12).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
-    public var destinationSocketID: UInt32 {
+    var destinationSocketID: UInt32 {
         return data.subdata(in: 12..<16).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// Payload: variable length. AES-CTR adds no tag, so encrypted and clear
     /// packets carry data right to the end.
-    public var payload: Data {
+    var payload: Data {
         data.subdata(in: 16..<data.count)
     }
 
     /// Constructor used by the receive network path
-    public init?(_ bytes: Data) {
+    init?(_ bytes: Data) {
         guard bytes.count >= 16 else {
             return nil
         }
 
-        self.data = bytes
+        /// A slice keeps the indices of the buffer it was cut from, and the
+        /// fields are read at offsets counted from zero. The copy starts there.
+        self.data = Data(bytes)
 
         guard isData else {
             return nil
@@ -93,7 +94,7 @@ public struct DataPacketFrame: ByteFrame {
     }
 
     /// Constructor used when sending over the network
-    public init(
+    init(
         packetSequenceNumber: UInt32,
         packetPosition: UInt8,
         orderFlag: Bool,
@@ -132,32 +133,5 @@ public struct DataPacketFrame: ByteFrame {
 
         self.data = data
     }
-    
-    public func makePacket(socketId: UInt32) -> SrtPacket
-    {
-        /// The first word of a data packet is its sequence number, and the second
-        /// carries the flags and message number -- not a control type.
-        SrtPacket(
-            isData: true,
-            field1: packetSequenceNumber,
-            field2: data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian,
-            timestamp: timestamp,
-            socketID: socketId,
-            contents: payload
-        )
-    }
 
-    static var blank: DataPacketFrame {
-        DataPacketFrame(packetSequenceNumber: 0,
-                        packetPosition: 0,
-                        orderFlag: false,
-                        encryptionFlags: 0,
-                        retransmittedFlag: false,
-                        messageNumber: 0,
-                        timestamp: UInt32(Date().timeIntervalSince1970),
-                        destinationSocketID: 0,
-                        payload: .init(),
-                        authenticationTag: .init())
-    }
-    
 }

@@ -23,20 +23,26 @@ struct SrtCallerConclusionRequestingState: SrtCallerState {
         
         /// The listener replies with a conclusion response carrying HSRSP -- not with
         /// another conclusion request.
-        guard handshake.isConclusionResponse else {
+        if let reason = handshake.rejectReason {
+            context.fail(reason)
+            return
+        }
+        /// A repeated induction response, or anything else that is not the
+        /// answer, is a stray or a duplicate: drop it and keep waiting.
+        guard handshake.isConclusionResponse else { return }
 
-            print("Caller: not a conclusion response (type \(handshake.handshakeType), ext 0x\(String(handshake.extensionField, radix: 16)), exts \(handshake.extensions.keys.map(\.label))); giving up")
-            context.set(newState: .shutdown)
+        guard handshake.hasUsableTransmissionParameters else {
+
+            context.fail(.rogue)
             return
 
         }
 
-        guard handshake.hasUsableTransmissionParameters else {
-
-            print("Rejecting conclusion response with unusable transmission parameters")
-            context.set(newState: .shutdown)
+        /// Refusing an answer that is otherwise sound is said with a SHUTDOWN
+        /// to the listener's new socket, as libsrt's startConnect does.
+        if let reason = handshake.refusal(expecting: .handshakeResponse) {
+            context.refuse(reason, to: handshake.srtSocketID)
             return
-
         }
 
         context.apply(handshake: handshake)
@@ -44,15 +50,11 @@ struct SrtCallerConclusionRequestingState: SrtCallerState {
         /// Our key material must come back verbatim; four bytes is a refusal.
         if let encryption = context.encryption {
             guard let response = handshake.keyMaterialResponse else {
-                print("Caller: peer answered without key material; refusing to run in the clear")
-                context.fail(encryption: .peerRejected(.unsecured))
-                context.set(newState: .shutdown)
+                context.refuse(.unsecure, to: handshake.srtSocketID)
                 return
             }
             if case .failure(let error) = encryption.accept(keyMaterialResponse: response) {
-                print("Caller: key exchange failed: \(error)")
-                context.fail(encryption: error)
-                context.set(newState: .shutdown)
+                context.refuse(SrtRejectReason(error), to: handshake.srtSocketID)
                 return
             }
         }

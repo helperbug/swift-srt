@@ -2,8 +2,8 @@
 //  SrtPlayer.swift
 //  swift-srt
 //
-//  Observable model for a receiving player: listens, accepts sockets, and
-//  feeds each one's video into a renderer.
+//  Observable model for a receiving player: listens or calls, and gives each
+//  socket that comes up its own pipeline and renderer.
 //
 
 #if !os(watchOS)
@@ -17,67 +17,148 @@ import SwiftSrt
 @Observable
 public final class SrtPlayer {
 
-    public let renderer: SrtVideoRenderer
+    /// What the player is doing, for a UI to show.
+    public enum State: Sendable, Equatable {
+        case idle
+        case listening(port: UInt16)
+        case connecting
+        case playing
+        /// The last stream ended: its peer closed it or went silent.
+        case ended
+        /// Listening or calling failed, or the last stream broke; why.
+        case failed(String)
+    }
+
+    public private(set) var state: State = .idle
+
+    /// Every stream up now, by socket ID.
+    public private(set) var streams: [UInt32: SrtPlayerStream] = [:]
+
+    /// The stream that came up last: what a single-picture player shows.
+    public var newest: SrtPlayerStream? {
+        arrival.last.flatMap { streams[$0] }
+    }
+
     public let stats = TransportStats()
 
-    @ObservationIgnored public let logService = LogService()
-    @ObservationIgnored public let metricsService: SrtMetricsService
     @ObservationIgnored public let manager: SrtPortManagerService
 
     public private(set) var port: UInt16?
-    public private(set) var sockets: [UInt32: SocketPipeline] = [:]
 
-    /// Per-socket protocol statistics, refreshed by each pipeline as it runs.
-    public private(set) var socketStatistics: [UInt32: SrtSocketStatistics] = [:]
+    private var arrival: [UInt32] = []
+    @ObservationIgnored private var consumers: [UInt32: Task<Void, Never>] = [:]
+    @ObservationIgnored private let presentationDelayMs: Int
+    @ObservationIgnored private let lossRecovery: LossRecovery
+    @ObservationIgnored private var traceURL: URL?
 
-    public init(presentationDelayMs: Int = 150, traceURL: URL? = nil) {
-        renderer = SrtVideoRenderer(presentationDelayMs: presentationDelayMs, traceURL: traceURL)
-        metricsService = SrtMetricsService(logService: logService, interval: 10)
-        manager = SrtPortManagerService(logService: logService, metricsService: metricsService)
+    /// `traceURL`, when given, gets the first stream's per-frame timing.
+    public init(presentationDelayMs: Int = 150, lossRecovery: LossRecovery = .waitForKeyframe, traceURL: URL? = nil,
+                logService: LogServiceProtocol = LogService()) {
+        self.presentationDelayMs = presentationDelayMs
+        self.lossRecovery = lossRecovery
+        self.traceURL = traceURL
+        manager = SrtPortManagerService(logService: logService)
     }
 
-    /// Listens on `port` and renders whatever connects.
-    public func listen(on port: UInt16, passphrase: String? = nil) {
-        guard let endpoint = IPv4Address("0.0.0.0"), let listenPort = NWEndpoint.Port(rawValue: port) else { return }
-        subscribe()
-        manager.addListener(endpoint: endpoint, port: listenPort, passphrase: passphrase)
-        self.port = port
-    }
-
-    /// Calls a listener and renders what it sends.
-    public func connect(to address: IPv4Address, port: UInt16, streamId: String? = nil, passphrase: String? = nil) {
-        guard let remotePort = NWEndpoint.Port(rawValue: port) else { return }
-        subscribe()
-        manager.connect(to: address, port: remotePort, streamId: streamId, passphrase: passphrase)
-    }
-
-    private func subscribe() {
-        let renderer = self.renderer
+    /// Listens on `port` and plays whatever connects.
+    public func listen(on port: UInt16, options: SrtOptions = SrtOptions()) throws {
+        /// Already listening there: a second window or a second call is harmless.
+        guard self.port != port else { return }
         let stats = self.stats
+        let report = reporter()
+        try manager.addListener(port: port, options: options) { [weak self] socket in
+            let pipeline = SocketPipeline(socket: socket, stats: stats, report: report)
+            Task { @MainActor in self?.play(pipeline) }
+        }
+        self.port = port
+        state = .listening(port: port)
 
-        manager.onSocket { [weak self] socket in
-            let pipeline = SocketPipeline(socket: socket, stats: stats, deliver: { unit in
-                renderer.render(unit)
-            }, report: { id, statistics in
-                Task { @MainActor in self?.socketStatistics[id] = statistics }
-            })
-            Task { @MainActor in self?.sockets[pipeline.socketId] = pipeline }
+        /// A port that cannot be bound is reported by the listener, after the fact.
+        if let states = manager.listeners[port]?.states {
+            Task { [weak self] in
+                for await listenerState in states where listenerState == .error {
+                    guard let self, self.port == port, self.streams.isEmpty else { continue }
+                    self.state = .failed("cannot listen on port \(port)")
+                }
+            }
         }
     }
 
-    public func stop() {
-        for pipeline in sockets.values { pipeline.cancel() }
-        sockets.removeAll()
-        if let port, let listenPort = NWEndpoint.Port(rawValue: port) {
-            manager.removeListener(port: listenPort)
+    /// Calls a listener and plays what it sends. The state says how it went;
+    /// the error is thrown as well.
+    public func connect(host: String, port: UInt16, options: SrtOptions = SrtOptions()) async throws {
+        state = .connecting
+        do {
+            let socket = try await manager.connect(host: host, port: port, options: options)
+            play(SocketPipeline(socket: socket, stats: stats, report: reporter()))
+        } catch {
+            state = .failed("\(error)")
+            throw error
         }
+    }
+
+    /// A stream of its own for the socket: a renderer, and a task on this
+    /// actor that feeds it until the socket closes.
+    private func play(_ pipeline: SocketPipeline) {
+        let id = pipeline.socketId
+        let renderer = SrtVideoRenderer(presentationDelayMs: presentationDelayMs, lossRecovery: lossRecovery, traceURL: traceURL)
+        traceURL = nil
+        streams[id] = SrtPlayerStream(pipeline: pipeline, renderer: renderer)
+        arrival.append(id)
+        state = .playing
+
+        consumers[id] = Task { [weak self] in
+            for await unit in pipeline.units {
+                renderer.render(unit)
+            }
+            let reason = await pipeline.finished
+            renderer.streamEnded()
+            self?.remove(id, reason: reason)
+        }
+    }
+
+    private func remove(_ id: UInt32, reason: SrtCloseReason?) {
+        /// Gone already: stop() took it.
+        guard streams.removeValue(forKey: id) != nil else { return }
+        arrival.removeAll { $0 == id }
+        consumers[id] = nil
+        guard streams.isEmpty else { return }
+
+        switch reason {
+        case .transportFailed(let error): state = .failed("transport failed: \(error)")
+        case .sequenceDiscrepancy: state = .failed("sequence discrepancy")
+        case .peerShutdown, .peerIdleTimeout, .localClose, nil: state = .ended
+        }
+    }
+
+    /// Where a pipeline's statistics land, on the main actor.
+    private func reporter() -> @Sendable (UInt32, SrtSocketStatistics) -> Void {
+        { [weak self] id, statistics in
+            Task { @MainActor in self?.streams[id]?.update(statistics) }
+        }
+    }
+
+    /// Closes every stream -- each peer is told -- and every listener.
+    public func stop() {
+        for stream in streams.values {
+            stream.pipeline.cancel()
+            stream.renderer.streamEnded()
+        }
+        for consumer in consumers.values { consumer.cancel() }
+        streams.removeAll()
+        arrival.removeAll()
+        consumers.removeAll()
+        manager.shutdown()
         port = nil
+        state = .idle
     }
 
     /// One line for a status bar or a log.
     public var summary: String {
         let transport = stats.snapshot
-        return "\(renderer.summary)  sockets \(sockets.count)  bytes \(transport.bytes)"
+        var line = "\(state)  streams \(streams.count)  bytes \(transport.bytes)  units dropped \(transport.unitsDropped)"
+        if let newest { line += "  \(newest.renderer.summary)" }
+        return line
     }
 }
 

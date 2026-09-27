@@ -15,8 +15,11 @@
 //
 
 import Foundation
+import Network
 
-public class SrtListenerContext {
+/// The listener side of the SRT handshake for one socket: answers the
+/// induction, checks the conclusion, and makes the socket.
+class SrtListenerContext {
     
     /// This listener's own socket ID, which it advertises to the caller.
     let srtSocketID: UInt32
@@ -28,16 +31,18 @@ public class SrtListenerContext {
     let initialPacketSequenceNumber: UInt32
     let synCookie: UInt32
     let peerIpAddress: Data
-    let encrypted: Bool
+    /// Shared secret, if this side requires encryption. The accept closure
+    /// can set one per caller.
+    private(set) var passphrase: String?
+    var encrypted: Bool { passphrase != nil }
 
-    /// Shared secret, if this side requires encryption.
-    let passphrase: String?
+    /// The application's say on each caller, and where the caller is.
+    let accept: (@Sendable (SrtConnectionRequest) -> SrtAcceptDecision)?
+    let remoteEndpoint: NWEndpoint
 
     /// The stream's keys once the exchange has succeeded.
     private(set) var encryption: SrtEncryption?
 
-    /// Why the exchange failed, if it did.
-    private(set) var encryptionError: SrtEncryptionError?
     /// Accumulated by the states while an event is handled, then returned.
     private var actions: [HandshakeAction] = []
 
@@ -54,16 +59,23 @@ public class SrtListenerContext {
         synCookie: UInt32,
         peerIpAddress: Data,
         encrypted: Bool,
-        passphrase: String? = nil
+        passphrase: String? = nil,
+        accept: (@Sendable (SrtConnectionRequest) -> SrtAcceptDecision)? = nil,
+        remoteEndpoint: NWEndpoint = UdpHeader.blank.remote,
+        latency: UInt16 = NegotiatedLatency.defaultMilliseconds,
+        keyLength: SrtKeyLength? = nil
     ) {
+        self.latency = latency
+        self.keyLength = keyLength
         self.srtSocketID = srtSocketID
         self.peerSocketID = peerSocketID
         self.initialPacketSequenceNumber = initialPacketSequenceNumber
         self.synCookie = synCookie
         self.peerIpAddress = peerIpAddress
-        self.encrypted = encrypted
         self.passphrase = passphrase
-        self._state = StrListenerInducedState()
+        self.accept = accept
+        self.remoteEndpoint = remoteEndpoint
+        self._state = SrtListenerInducedState()
         
     }
 
@@ -80,8 +92,12 @@ public class SrtListenerContext {
     private(set) var peerInitialSequence: UInt32?
     private(set) var srtVersion: UInt32?
     private(set) var srtFlags: UInt32?
-    private(set) var receiverTsbpdDelay: UInt16?
-    private(set) var senderTsbpdDelay: UInt16?
+    /// Our latency, and the key length we advertise, if one is configured.
+    let latency: UInt16
+    let keyLength: SrtKeyLength?
+    /// What we settled on answering the conclusion request.
+    private(set) var negotiatedLatency: NegotiatedLatency?
+    private(set) var negotiatedMss: UInt32?
 
     /// Record what the caller requested so the socket can be built from it.
     func apply(handshake: SrtHandshake) {
@@ -90,8 +106,8 @@ public class SrtListenerContext {
         self.peerInitialSequence = handshake.initialPacketSequenceNumber
         self.srtVersion = handshake.srtVersion
         self.srtFlags = handshake.srtFlags
-        self.receiverTsbpdDelay = handshake.receiverTsbpdDelay
-        self.senderTsbpdDelay = handshake.senderTsbpdDelay
+        self.negotiatedLatency = .responding(own: latency, to: handshake)
+        self.negotiatedMss = min(SrtHandshake.defaultMss, handshake.maximumTransmissionUnitSize)
 
     }
 
@@ -104,16 +120,33 @@ public class SrtListenerContext {
         self.encryption = encryption
     }
 
-    func fail(encryption error: SrtEncryptionError) {
-        self.encryptionError = error
+
+    /// The accept closure's choice of passphrase for this caller.
+    func use(passphrase: String?) {
+        self.passphrase = passphrase
+    }
+
+    /// The handshake is over and did not succeed: say why and stop.
+    func fail(_ reason: SrtRejectReason) {
+        actions.append(.failed(reason))
+        set(newState: .shutdown)
+    }
+
+    /// Tells the caller why it is refused -- a handshake of type 1000 plus
+    /// the reason, as libsrt answers -- and stops.
+    func refuse(_ reason: SrtRejectReason) {
+        let rejection = SrtHandshake.makeRejection(reason: reason, srtSocketID: srtSocketID,
+                                                   synCookie: synCookie, peerIpAddress: peerIpAddress)
+        send(SrtPacket(field1: ControlTypes.handshake.asField, socketID: peerSocketID, contents: Data()), rejection.data)
+        fail(reason)
     }
 
     func send(_ packet: SrtPacket, _ contents: Data) {
         actions.append(.send(packet, contents))
     }
 
-    func socketCreated(_ engine: SrtSocketContext) {
-        actions.append(.socketCreated(engine))
+    func socketCreated(_ engine: SrtSocketContext, reply: (SrtPacket, Data)) {
+        actions.append(.socketCreated(engine, reply: reply))
     }
 
     private func drain() -> [HandshakeAction] {

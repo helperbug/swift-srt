@@ -42,52 +42,14 @@ enum SrtListenerStates {
         }
     }
 
-    var color: String {
-        switch self {
-        case .induced:
-            return "Blue"
-        case .inductionResponding:
-            return "Orange"
-        case .inducted:
-            return "Green"
-        case .conclusionResponding:
-            return "Yellow"
-        case .active:
-            return "Green"
-        case .shutdown:
-            return "Red"
-        case .error:
-            return "Red"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .induced:
-            return "arrow.right.circle"
-        case .inductionResponding:
-            return "arrow.triangle.2.circlepath"
-        case .inducted:
-            return "checkmark.circle"
-        case .conclusionResponding:
-            return "paperplane.circle"
-        case .active:
-            return "waveform.circle"
-        case .shutdown:
-            return "power.circle"
-        case .error:
-            return "xmark.octagon"
-        }
-    }
-    
     var instance: SrtListenerState {
         switch self {
         case .induced:
-            return StrListenerInducedState()
+            return SrtListenerInducedState()
         case .inductionResponding:
             return SrtListenerInductionRespondingState()
         case .inducted:
-            return StrListenerInductedState()
+            return SrtListenerInductedState()
         case .conclusionResponding:
             return SrtListenerConclusionRespondingState()
         case .active:
@@ -95,7 +57,7 @@ enum SrtListenerStates {
         case .shutdown:
             return SrtListenerShutdownState()
         case .error:
-            return SrtListenerErrorStateState()
+            return SrtListenerErrorState()
         }
     }
     

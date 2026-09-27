@@ -12,18 +12,29 @@ import CommonCrypto
 import Foundation
 import Security
 
-public enum SrtCrypto {
+enum SrtCrypto {
 
     /// haicrypt: PBKDF2 over the LAST eight bytes of the 16 byte salt, 2048
     /// rounds, output as long as the stream key.
-    public static let pbkdf2SaltLength = 8
-    public static let pbkdf2Iterations: UInt32 = 2048
-    public static let saltLength = 16
-    public static let keyWrapOverhead = 8
-    public static let passphraseMinimum = 10
-    public static let passphraseMaximum = 79
+    static let pbkdf2SaltLength = 8
+    static let pbkdf2Iterations: UInt32 = 2048
+    static let saltLength = 16
+    static let keyWrapOverhead = 8
+    /// libsrt takes 10 to 80 bytes (socketconfig.cpp, SRTO_PASSPHRASE;
+    /// HAICRYPT_PWD_MAX_SZ is 80).
+    static let passphraseMinimum = 10
+    static let passphraseMaximum = 80
 
-    public static func pbkdf2Sha1(passphrase: Data, salt: Data, iterations: UInt32, keyLength: Int) -> Data? {
+    /// Throws `passphraseLength` unless the passphrase is 10 to 80 bytes of
+    /// UTF-8. libsrt counts bytes, so a character outside ASCII counts more
+    /// than once.
+    static func validate(passphrase: String) throws {
+        guard (passphraseMinimum...passphraseMaximum).contains(passphrase.utf8.count) else {
+            throw SrtEncryptionError.passphraseLength
+        }
+    }
+
+    static func pbkdf2Sha1(passphrase: Data, salt: Data, iterations: UInt32, keyLength: Int) -> Data? {
         var derived = Data(count: keyLength)
         let status = derived.withUnsafeMutableBytes { out -> Int32 in
             passphrase.withUnsafeBytes { pass -> Int32 in
@@ -40,14 +51,14 @@ public enum SrtCrypto {
     }
 
     /// The key-encrypting key for a stream: the passphrase and the tail of the salt.
-    public static func keyEncryptingKey(passphrase: String, salt: Data, keyLength: Int) -> Data? {
+    static func keyEncryptingKey(passphrase: String, salt: Data, keyLength: Int) -> Data? {
         guard salt.count >= pbkdf2SaltLength else { return nil }
         let tail = salt.suffix(pbkdf2SaltLength)
         return pbkdf2Sha1(passphrase: Data(passphrase.utf8), salt: Data(tail), iterations: pbkdf2Iterations, keyLength: keyLength)
     }
 
     /// RFC 3394 with the default initial value; output is the key plus 8 bytes.
-    public static func wrapKey(_ key: Data, with kek: Data) -> Data? {
+    static func wrapKey(_ key: Data, with kek: Data) -> Data? {
         var wrapped = Data(count: key.count + keyWrapOverhead)
         var wrappedLength = wrapped.count
         let status = wrapped.withUnsafeMutableBytes { out -> Int32 in
@@ -65,7 +76,7 @@ public enum SrtCrypto {
     }
 
     /// Nil when the integrity check fails, which is how a wrong passphrase shows up.
-    public static func unwrapKey(_ wrapped: Data, with kek: Data) -> Data? {
+    static func unwrapKey(_ wrapped: Data, with kek: Data) -> Data? {
         guard wrapped.count > keyWrapOverhead else { return nil }
         var key = Data(count: wrapped.count - keyWrapOverhead)
         var keyLength = key.count
@@ -84,7 +95,7 @@ public enum SrtCrypto {
     }
 
     /// AES-CTR is its own inverse.
-    public static func aesCtr(key: Data, iv: Data, data: Data) -> Data? {
+    static func aesCtr(key: Data, iv: Data, data: Data) -> Data? {
         guard iv.count == 16, [16, 24, 32].contains(key.count) else { return nil }
 
         var cryptor: CCCryptorRef?
@@ -113,7 +124,7 @@ public enum SrtCrypto {
     /// the packet index at bytes 10-13 in network byte order, bytes 0-13 XORed
     /// with the salt, block counter in the last two. Verified against libsrt:
     /// the little-endian reading of the source decrypted to noise.
-    public static func counterBlock(salt: Data, sequence: UInt32) -> Data {
+    static func counterBlock(salt: Data, sequence: UInt32) -> Data {
         var iv = Data(count: 16)
         iv[10] = UInt8((sequence >> 24) & 0xFF)
         iv[11] = UInt8((sequence >> 16) & 0xFF)
@@ -125,7 +136,7 @@ public enum SrtCrypto {
         return iv
     }
 
-    public static func randomBytes(_ count: Int) -> Data {
+    static func randomBytes(_ count: Int) -> Data {
         var bytes = Data(count: count)
         let status = bytes.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, count, $0.baseAddress!) }
         precondition(status == errSecSuccess, "SecRandomCopyBytes failed")

@@ -1,5 +1,5 @@
 //
-//  ListenerErrorState.swift
+//  SrtPortListenerErrorState.swift
 //  swift-srt
 //
 //  Created by Ben Waidhofer on 6/15/2024.
@@ -21,7 +21,7 @@ import Network
 
 struct SrtPortListenerErrorState: SrtPortListenerState {
 
-    let name: SrtPortListnerStates = .error
+    let name: SrtPortListenerStates = .error
 
     /// Wait, then re-arm the listener. The retry takes the lock fresh.
     func auto(_ confined: inout SrtPortListenerContext.Confined, _ context: SrtPortListenerContext) {

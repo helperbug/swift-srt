@@ -11,9 +11,9 @@
 
 import Foundation
 
-public final class SrtRendezvousContext {
+final class SrtRendezvousContext {
 
-    public enum Role: Sendable { case undecided, initiator, responder }
+    enum Role: Sendable { case undecided, initiator, responder }
 
     let srtSocketID: UInt32
     let initialPacketSequenceNumber: UInt32
@@ -28,11 +28,20 @@ public final class SrtRendezvousContext {
     private(set) var peerInitialSequence: UInt32?
     private(set) var role: Role = .undecided
     private(set) var encryption: SrtEncryption?
-    private(set) var encryptionError: SrtEncryptionError?
     private(set) var srtVersion: UInt32?
     private(set) var srtFlags: UInt32?
-    private(set) var receiverTsbpdDelay: UInt16?
-    private(set) var senderTsbpdDelay: UInt16?
+    /// Our latency and configured key length; what the peer's wave
+    /// advertised; what the conclusion exchange settled.
+    let latency: UInt16
+    let keyLength: SrtKeyLength?
+    private(set) var peerKeyLength: SrtKeyLength?
+    private(set) var negotiatedLatency: NegotiatedLatency?
+    private(set) var negotiatedMss: UInt32?
+
+    /// As the caller: our own setting, else the peer's, else AES-128.
+    var chosenKeyLength: SrtKeyLength {
+        keyLength ?? peerKeyLength ?? .aes128
+    }
 
     var state: SrtRendezvousStates { _state.name }
     private var _state: SrtRendezvousState = RendezvousWavingState()
@@ -41,7 +50,10 @@ public final class SrtRendezvousContext {
     private var lastSent: (SrtPacket, Data)?
     private var actions: [HandshakeAction] = []
 
-    init(srtSocketID: UInt32, initialPacketSequenceNumber: UInt32, peerIpAddress: Data, passphrase: String? = nil, streamId: String? = nil) {
+    init(srtSocketID: UInt32, initialPacketSequenceNumber: UInt32, peerIpAddress: Data, passphrase: String? = nil, streamId: String? = nil,
+         latency: UInt16 = NegotiatedLatency.defaultMilliseconds, keyLength: SrtKeyLength? = nil) {
+        self.latency = latency
+        self.keyLength = keyLength
         self.srtSocketID = srtSocketID
         self.initialPacketSequenceNumber = initialPacketSequenceNumber
         self.peerIpAddress = peerIpAddress
@@ -80,8 +92,9 @@ public final class SrtRendezvousContext {
         actions.append(.send(packet, contents))
     }
 
-    func socketCreated(_ engine: SrtSocketContext) {
-        actions.append(.socketCreated(engine))
+    func socketCreated(_ engine: SrtSocketContext, reply: (SrtPacket, Data)? = nil) {
+        if let reply { lastSent = reply }
+        actions.append(.socketCreated(engine, reply: reply))
     }
 
     func newCookie() { cookie = UInt32.random(in: 1...UInt32.max) }
@@ -94,6 +107,7 @@ public final class SrtRendezvousContext {
 
     func decide(peer: SrtHandshake) -> Role {
         peerSocketID = peer.srtSocketID
+        peerKeyLength = SrtKeyLength(encryptionField: peer.encryptionField) ?? peerKeyLength
         peerInitialSequence = peer.initialPacketSequenceNumber
         /// libsrt: the difference as a signed 32-bit number decides.
         let difference = Int32(bitPattern: cookie &- peer.synCookie)
@@ -105,12 +119,27 @@ public final class SrtRendezvousContext {
         peerInitialSequence = handshake.initialPacketSequenceNumber
         srtVersion = handshake.srtVersion
         srtFlags = handshake.srtFlags
-        receiverTsbpdDelay = handshake.receiverTsbpdDelay
-        senderTsbpdDelay = handshake.senderTsbpdDelay
+        negotiatedLatency = role == .initiator
+            ? .initiating(own: latency, from: handshake)
+            : .responding(own: latency, to: handshake)
+        negotiatedMss = min(SrtHandshake.defaultMss, handshake.maximumTransmissionUnitSize)
     }
 
     func install(encryption: SrtEncryption?) { self.encryption = encryption }
-    func fail(encryption error: SrtEncryptionError) { self.encryptionError = error }
+
+    /// The handshake is over and did not succeed: say why and stop.
+    func fail(_ reason: SrtRejectReason) {
+        actions.append(.failed(reason))
+        set(newState: .shutdown)
+    }
+
+    /// Tells the peer why it is refused, as a handshake of type 1000 plus
+    /// the reason, and stops.
+    func refuse(_ reason: SrtRejectReason) {
+        let rejection = SrtHandshake.makeRejection(reason: reason, srtSocketID: srtSocketID, synCookie: cookie, peerIpAddress: peerIpAddress)
+        send(SrtPacket(field1: ControlTypes.handshake.asField, socketID: peerSocketID, contents: Data()), rejection.data)
+        fail(reason)
+    }
 
     private func drain() -> [HandshakeAction] {
         defer { actions.removeAll() }
@@ -124,8 +153,10 @@ public final class SrtRendezvousContext {
         socket.ownInitialSequenceNumber = initialPacketSequenceNumber
         socket.srtVersion = srtVersion
         socket.srtFlags = srtFlags
-        socket.receiverTsbpdDelay = receiverTsbpdDelay
-        socket.senderTsbpdDelay = senderTsbpdDelay
+        let latency = negotiatedLatency ?? NegotiatedLatency(own: self.latency)
+        socket.receiveLatencyMilliseconds = latency.receive
+        socket.peerLatencyMilliseconds = latency.peer
+        socket.payloadSize = SrtHandshake.payloadSize(forMss: negotiatedMss ?? SrtHandshake.defaultMss)
         socket.streamId = streamId
         socket.encryption = encryption
         return socket
@@ -134,7 +165,7 @@ public final class SrtRendezvousContext {
 
 // MARK: States
 
-public enum SrtRendezvousStates: Sendable {
+enum SrtRendezvousStates: Sendable {
     case waving, initiating, responding, active, shutdown
 
     var instance: SrtRendezvousState {
@@ -157,7 +188,6 @@ protocol SrtRendezvousState {
 extension SrtRendezvousState {
     func auto(_ context: SrtRendezvousContext) { }
     func handleHandshake(_ context: SrtRendezvousContext, handshake: SrtHandshake) {
-        print("Rendezvous: ignoring \(handshake.handshakeType) in state \(name)")
     }
 }
 
@@ -171,13 +201,16 @@ struct RendezvousWavingState: SrtRendezvousState {
             initialPacketSequenceNumber: context.initialPacketSequenceNumber,
             cookie: context.cookie,
             peerIpAddress: context.peerIpAddress,
-            encryptionField: context.passphrase == nil ? 0 : 2
+            encryptionField: context.keyLength?.encryptionField ?? 0
         )
         context.send(SrtPacket(field1: ControlTypes.handshake.asField, socketID: 0, contents: Data()), wave.data)
     }
 
     func handleHandshake(_ context: SrtRendezvousContext, handshake: SrtHandshake) {
         switch handshake.handshakeType {
+        case .rejection(let reason):
+            context.fail(reason)
+
         case .waveAHand:
             switch context.decide(peer: handshake) {
             case .initiator:
@@ -220,22 +253,22 @@ struct RendezvousInitiatingState: SrtRendezvousState {
         var extensions: [HandshakeExtensionTypes: Data] = [
             .handshakeRequest: HandshakeExtensionMessage(
                 srtVersion: SrtHandshake.srtLibraryVersion, srtFlags: SrtHandshake.defaultSrtFlags,
-                receiverTsbpdDelay: SrtHandshake.defaultTsbpdDelay, senderTsbpdDelay: SrtHandshake.defaultTsbpdDelay).data
+                receiverTsbpdDelay: context.latency, senderTsbpdDelay: context.latency).data
         ]
         if let streamId = context.streamId, !streamId.isEmpty {
-            extensions[.streamId] = StrCallerInductedState.encodeStreamId(streamId)
+            extensions[.streamId] = SrtCallerInductedState.encodeStreamId(streamId)
         }
         var encryptionField: UInt16 = 0
         if let passphrase = context.passphrase {
             /// Made once. A repeated conclusion carries the same key material,
             /// so the responder's echo of either copy still matches.
             if context.encryption == nil {
-                guard let encryption = try? SrtEncryption(passphrase: passphrase) else {
-                    context.fail(encryption: .passphraseLength)
-                    context.set(newState: .shutdown)
+                do {
+                    context.install(encryption: try SrtEncryption(passphrase: passphrase, keyLength: context.chosenKeyLength.rawValue))
+                } catch {
+                    context.fail((error as? SrtEncryptionError).map(SrtRejectReason.init) ?? .internalError)
                     return
                 }
-                context.install(encryption: encryption)
             }
             extensions[.keyMaterialRequest] = context.encryption!.keyMaterial
             encryptionField = context.encryption!.encryptionField
@@ -260,13 +293,26 @@ struct RendezvousInitiatingState: SrtRendezvousState {
             /// The peer missed our conclusion; send it again.
             auto(context)
 
+        case .rejection(let reason):
+            context.fail(reason)
+
         case .conclusion where handshake.isConclusionResponse:
+            guard handshake.hasUsableTransmissionParameters else {
+                context.fail(.rogue)
+                return
+            }
+            if let reason = handshake.refusal(expecting: .handshakeResponse) {
+                context.fail(reason)
+                return
+            }
             context.apply(handshake: handshake)
             if let encryption = context.encryption {
-                guard let response = handshake.keyMaterialResponse,
-                      case .success = encryption.accept(keyMaterialResponse: response) else {
-                    context.fail(encryption: .peerRejected(.badSecret))
-                    context.set(newState: .shutdown)
+                guard let response = handshake.keyMaterialResponse else {
+                    context.fail(.unsecure)
+                    return
+                }
+                if case .failure(let error) = encryption.accept(keyMaterialResponse: response) {
+                    context.fail(SrtRejectReason(error))
                     return
                 }
             }
@@ -277,8 +323,8 @@ struct RendezvousInitiatingState: SrtRendezvousState {
                 peerIpAddress: context.peerIpAddress
             )
             context.set(newState: .active)
-            context.socketCreated(context.makeSocket())
-            context.send(SrtPacket(field1: ControlTypes.handshake.asField, socketID: 0, contents: Data()), agreement.data)
+            context.socketCreated(context.makeSocket(),
+                                  reply: (SrtPacket(field1: ControlTypes.handshake.asField, socketID: 0, contents: Data()), agreement.data))
 
         default:
             break
@@ -296,43 +342,48 @@ struct RendezvousRespondingState: SrtRendezvousState {
             /// Still waving: our wave was lost. Wave back.
             RendezvousWavingState().auto(context)
 
+        case .rejection(let reason):
+            context.fail(reason)
+
         case .conclusion where handshake.extensions[.handshakeRequest] != nil:
+            guard handshake.hasUsableTransmissionParameters else {
+                context.fail(.rogue)
+                return
+            }
+            if let reason = handshake.refusal(expecting: .handshakeRequest) {
+                context.refuse(reason)
+                return
+            }
             context.apply(handshake: handshake)
 
+            /// As the listener: keys offered exactly when we require them,
+            /// and they unwrap, or a refusal on the wire.
             if let request = handshake.keyMaterialRequest {
                 switch SrtEncryption.respond(toKeyMaterial: request, passphrase: context.passphrase) {
                 case .success(let encryption): context.install(encryption: encryption)
-                case .failure(let error): context.fail(encryption: error)
+                case .failure(let error):
+                    context.refuse(SrtRejectReason(error))
+                    return
                 }
             } else if context.passphrase != nil {
-                context.fail(encryption: .noSecret)
+                context.refuse(.unsecure)
+                return
             }
-
-            let keyMaterialResponse: Data?
-            if let encryption = context.encryption {
-                keyMaterialResponse = encryption.keyMaterial
-            } else if let error = context.encryptionError {
-                keyMaterialResponse = SrtEncryption.refusal(error)
-            } else {
-                keyMaterialResponse = nil
-            }
+            let keyMaterialResponse = context.encryption?.keyMaterial
 
             let response = SrtHandshake.makeConclusionResponse(
                 srtSocketID: context.srtSocketID,
                 initialPacketSequenceNumber: context.initialPacketSequenceNumber,
                 synCookie: context.cookie,
                 peerIpAddress: context.peerIpAddress,
+                latency: context.negotiatedLatency ?? NegotiatedLatency(own: context.latency),
+                maximumTransmissionUnitSize: context.negotiatedMss ?? SrtHandshake.defaultMss,
                 keyMaterialResponse: keyMaterialResponse,
-                encryptionField: context.encryption?.encryptionField ?? (context.passphrase == nil ? 0 : 2)
+                encryptionField: context.encryption?.encryptionField ?? context.keyLength?.encryptionField ?? 0
             )
             context.send(SrtPacket(field1: ControlTypes.handshake.asField, socketID: 0, contents: Data()), response.data)
 
-            if context.encryptionError != nil {
-                context.set(newState: .shutdown)
-            }
-
         case .agreement:
-            guard context.encryptionError == nil else { return }
             context.set(newState: .active)
             context.socketCreated(context.makeSocket())
 

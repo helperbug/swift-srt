@@ -3,8 +3,8 @@
 //  swift-srt
 //
 //  One transport-and-demux loop per socket, on its own task. Owns the socket
-//  and the demuxer; what it emits is plain data. This is the subscriber the
-//  transport hands a socket to -- the library itself spawns nothing.
+//  and the demuxer, and hands access units out through a stream, so the task
+//  running the SRT engine never waits for whoever consumes them.
 //
 
 import Foundation
@@ -14,15 +14,27 @@ public final class SocketPipeline: Sendable {
 
     public let socketId: UInt32
     public let streamId: String?
-    private let task: Task<Void, Never>
+    public let header: UdpHeader
+
+    /// Access units in order. A consumer that falls behind loses the oldest
+    /// waiting, and TransportStats counts them.
+    public let units: AsyncStream<AccessUnit>
+
+    private let task: Task<SrtCloseReason?, Never>
+    private let outbound: SrtSocketOutbound
 
     public init(socket: sending SrtSocket,
                 stats: TransportStats,
-                deliver: @escaping @MainActor @Sendable (AccessUnit) -> Void,
+                bufferedUnits: Int = 256,
                 report: (@Sendable (UInt32, SrtSocketStatistics) -> Void)? = nil) {
 
         self.socketId = socket.socketId
         self.streamId = socket.streamId
+        self.header = socket.header
+        self.outbound = socket.outbound
+
+        let (units, continuation) = AsyncStream.makeStream(of: AccessUnit.self, bufferingPolicy: .bufferingNewest(bufferedUnits))
+        self.units = units
 
         task = Task.detached(priority: .userInitiated) {
             let demuxer = TsDemuxer()
@@ -34,7 +46,7 @@ public final class SocketPipeline: Sendable {
 
                     for unit in demuxer.append(frame.payload) {
                         stats.unitCompleted()
-                        await deliver(unit)
+                        if case .dropped = continuation.yield(unit) { stats.unitDropped() }
                     }
                 }
 
@@ -43,8 +55,17 @@ public final class SocketPipeline: Sendable {
                     report(socket.socketId, socket.statistics)
                 }
             }
+            report?(socket.socketId, socket.statistics)
+            continuation.finish()
+            return socket.closeReason
         }
     }
 
-    public func cancel() { task.cancel() }
+    /// Waits until the socket has closed, and says why.
+    public var finished: SrtCloseReason? {
+        get async { await task.value }
+    }
+
+    /// Closes the socket -- the peer is told -- and the loop ends with it.
+    public func cancel() { outbound.close() }
 }

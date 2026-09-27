@@ -9,53 +9,58 @@
 
 import Foundation
 
-public struct SendBuffer: Sendable {
+struct SendBuffer: Sendable {
 
-    public struct Entry: Sendable {
-        public let packet: DataPacketFrame
+    struct Entry: Sendable {
+        let packet: DataPacketFrame
         /// Our clock when the packet was first sent.
-        public let sent: UInt32
-        public var retransmissions = 0
+        let sent: UInt32
+        var retransmissions = 0
+        /// Our clock when it last went out again, for the once-per-round-trip rule.
+        var lastRetransmit: UInt32?
     }
 
-    public struct Statistics: Sendable, Equatable {
-        public var sent = 0
-        public var retransmitted = 0
-        public var acknowledged = 0
-        public var dropped = 0
-        public var bytesSent = 0
-        public var bytesRetransmitted = 0
-        public var nakReferencesUnknown = 0
+    /// What to do about one sequence a NAK names.
+    enum Retransmission {
+        /// Send this copy, flagged as a retransmission.
+        case resend(DataPacketFrame)
+        /// Held, but already sent again within the hold-off; the copy is
+        /// probably still on its way.
+        case inFlight
+        /// Not held: acknowledged, dropped, or never sent.
+        case unknown
     }
+
+    typealias Statistics = SrtSendStatistics
 
     /// Next sequence number to assign.
-    public private(set) var nextSequence: UInt32
+    private(set) var nextSequence: UInt32
     /// Next message number to assign.
-    public private(set) var nextMessage: UInt32 = 1
+    private(set) var nextMessage: UInt32 = 1
 
     /// Oldest unacknowledged sequence, or nil when everything is acknowledged.
-    public private(set) var oldest: UInt32?
+    private(set) var oldest: UInt32?
 
     /// Newest sequence ever stored; the scans below stop here rather than at
     /// `nextSequence`, so storing without allocating still works.
     private var newest: UInt32?
 
-    public private(set) var statistics = Statistics()
+    private(set) var statistics = Statistics()
 
     private var entries: [UInt32: Entry] = [:]
     private let capacity: Int
 
-    public init(initialSequence: UInt32, capacity: Int = 8192) {
+    init(initialSequence: UInt32, capacity: Int = 8192) {
         nextSequence = initialSequence
         self.capacity = capacity
     }
 
-    public var count: Int { entries.count }
-    public var isFull: Bool { entries.count >= capacity }
+    var count: Int { entries.count }
+    var isFull: Bool { entries.count >= capacity }
 
     /// Assigns the next sequence number, and a message number too when this
     /// packet starts a message.
-    public mutating func allocate(message startsMessage: Bool = true) -> (sequence: UInt32, message: UInt32) {
+    mutating func allocate(message startsMessage: Bool = true) -> (sequence: UInt32, message: UInt32) {
         let sequence = nextSequence
         nextSequence = SrtSequence.increment(nextSequence)
 
@@ -68,7 +73,7 @@ public struct SendBuffer: Sendable {
     }
 
     /// Records a packet that just went out for the first time.
-    public mutating func store(_ packet: DataPacketFrame, sent: UInt32) {
+    mutating func store(_ packet: DataPacketFrame, sent: UInt32) {
         let sequence = packet.packetSequenceNumber
         entries[sequence] = Entry(packet: packet, sent: sent)
         if oldest == nil || SrtSequence.compare(sequence, oldest!) < 0 { oldest = sequence }
@@ -79,7 +84,7 @@ public struct SendBuffer: Sendable {
     }
 
     /// The peer has everything before `sequence`; forget it.
-    public mutating func acknowledge(upTo sequence: UInt32) {
+    mutating func acknowledge(upTo sequence: UInt32) {
         guard var cursor = oldest, let newest else { return }
         while SrtSequence.compare(cursor, sequence) < 0, SrtSequence.compare(cursor, newest) <= 0 {
             if entries.removeValue(forKey: cursor) != nil {
@@ -91,18 +96,26 @@ public struct SendBuffer: Sendable {
     }
 
     /// The packet to send again for a NAKed sequence, with its retransmit flag
-    /// set, or nil if it is no longer held.
-    public mutating func retransmission(of sequence: UInt32) -> DataPacketFrame? {
+    /// set. A packet already sent again less than `holdOff` ago is not sent
+    /// once more: libsrt's `checkRexmitRightTime` waits a round trip less four
+    /// deviations, so a NAK repeated before the first copy could arrive does
+    /// not double the traffic. A hold-off of zero sends every time.
+    mutating func retransmission(of sequence: UInt32, now: UInt32, holdOff: UInt32 = 0) -> Retransmission {
         guard var entry = entries[sequence] else {
             statistics.nakReferencesUnknown += 1
-            return nil
+            return .unknown
+        }
+        if holdOff > 0, let last = entry.lastRetransmit, SrtClock.elapsed(from: last, to: now) <= holdOff {
+            statistics.retransmissionsSuppressed += 1
+            return .inFlight
         }
         entry.retransmissions += 1
+        entry.lastRetransmit = now
         entries[sequence] = entry
         statistics.retransmitted += 1
         statistics.bytesRetransmitted += entry.packet.payload.count
 
-        return DataPacketFrame(
+        return .resend(DataPacketFrame(
             packetSequenceNumber: entry.packet.packetSequenceNumber,
             packetPosition: entry.packet.packetPosition,
             orderFlag: entry.packet.orderFlag,
@@ -113,34 +126,33 @@ public struct SendBuffer: Sendable {
             destinationSocketID: entry.packet.destinationSocketID,
             payload: entry.packet.payload,
             authenticationTag: Data()
-        )
+        ))
     }
 
-    /// Sender-side too-late drop: packets older than the latency budget will
-    /// never be useful to the receiver, so stop holding them. Returns the
-    /// ranges dropped, for DROPREQ.
-    public mutating func dropExpired(now: UInt32, latencyMicroseconds: UInt32) -> [(first: UInt32, last: UInt32, message: UInt32)] {
-        var dropped: [(UInt32, UInt32, UInt32)] = []
-        guard var cursor = oldest, let newest else { return [] }
+    /// Sender-side too-late drop: packets first sent more than `olderThan`
+    /// ago will never be useful to the receiver, so stop holding them.
+    /// Returns how many were dropped.
+    @discardableResult
+    mutating func dropExpired(now: UInt32, olderThan age: UInt32) -> Int {
+        guard var cursor = oldest, let newest else { return 0 }
+        var dropped = 0
 
         while SrtSequence.compare(cursor, newest) <= 0 {
             guard let entry = entries[cursor] else {
                 cursor = SrtSequence.increment(cursor)
                 continue
             }
-            guard SrtClock.elapsed(from: entry.sent, to: now) > latencyMicroseconds else { break }
+            guard SrtClock.elapsed(from: entry.sent, to: now) > age else { break }
 
             entries[cursor] = nil
-            statistics.dropped += 1
-            if let last = dropped.last, last.1 == SrtSequence.decrement(cursor), last.2 == entry.packet.messageNumber {
-                dropped[dropped.count - 1].1 = cursor
-            } else {
-                dropped.append((cursor, cursor, entry.packet.messageNumber))
-            }
+            dropped += 1
             cursor = SrtSequence.increment(cursor)
         }
 
-        oldest = entries.keys.min { SrtSequence.compare($0, $1) < 0 }
-        return dropped.map { (first: $0.0, last: $0.1, message: $0.2) }
+        /// The walk stops on the first packet it keeps, or runs past the
+        /// newest when it kept none.
+        oldest = entries[cursor] != nil ? cursor : nil
+        statistics.dropped += dropped
+        return dropped
     }
 }

@@ -21,144 +21,177 @@ import Synchronization
 
 @MainActor
 @Observable
-public final class SrtPortManagerService: SrtPortManagerServiceProtocol {
+public final class SrtPortManagerService {
 
-    @ObservationIgnored nonisolated public let icon = "⚓️"
-    @ObservationIgnored nonisolated public let source = "Port Manager"
 
     @ObservationIgnored private let logService: LogServiceProtocol
-    @ObservationIgnored private let metricsService: SrtMetricsServiceProtocol
 
-    public private(set) var listeners: [NWEndpoint.Port: any SrtPortListenerProtocol] = [:]
+    public private(set) var listeners: [UInt16: any SrtPortListenerProtocol] = [:]
     public private(set) var connections: [UdpHeader: any SrtConnectionProtocol] = [:]
 
-    @ObservationIgnored nonisolated private let socketHandler = Mutex<(@Sendable (sending SrtSocket) -> Void)?>(nil)
 
-    public init(logService: LogServiceProtocol, metricsService: SrtMetricsServiceProtocol) {
+    /// Everything the library logs goes to `logService`: the unified log by
+    /// default, at info and above.
+    public init(logService: LogServiceProtocol = LogService()) {
         self.logService = logService
-        self.metricsService = metricsService
     }
 
-    nonisolated public func log(_ message: String) {
-        logService.log(icon, source, message)
+    nonisolated func log(_ level: LogLevel, _ message: @autoclosure () -> String) {
+        logService.log(level, "Port Manager", message())
     }
 
-    public func addListener(endpoint: IPv4Address, port: NWEndpoint.Port, passphrase: String? = nil) {
+    /// Listens on `port` for callers: on every local address, IPv4 and IPv6,
+    /// or on `localAddress` alone. Throws for options out of range, and for
+    /// a port that already has a listener.
+    ///
+    /// `accept`, when given, sees each caller's stream ID and address and
+    /// takes it -- with a passphrase of its own, or none -- or refuses it
+    /// with a reason sent on the wire. It runs on the connection's reader
+    /// queue: it must return quickly and must not call back into the library.
+    ///
+    /// Each socket that comes up is handed to `onSocket`, which owns it from
+    /// then on: see SrtSocket.
+    public func addListener(port: UInt16, localAddress: String? = nil, options: SrtOptions = SrtOptions(),
+                            accept: (@Sendable (SrtConnectionRequest) -> SrtAcceptDecision)? = nil,
+                            onSocket: @escaping @Sendable (sending SrtSocket) -> Void) throws {
+        try options.validate()
+        /// One listener per port. A second would fail to bind and leave the
+        /// first unreachable; libsrt keeps the first too (SRT_EDUPLISTEN).
+        guard listeners[port] == nil else {
+            log(.warning, "Already listening on port \(port); call removeListener first")
+            throw SrtError.duplicateListener
+        }
         listeners[port] = SrtPortListenerContext(
-            endpoint: endpoint,
-            port: port,
-            passphrase: passphrase,
+            localAddress: localAddress,
+            port: NWEndpoint.Port(integerLiteral: port),
+            options: options,
+            accept: accept,
+            onSocket: onSocket,
             logService: logService,
-            managerService: self,
-            metricsService: metricsService
+            managerService: self
         )
     }
 
-    public func connect(to address: IPv4Address, port: NWEndpoint.Port, streamId: String?, passphrase: String? = nil) {
+    /// Calls a listener and returns the socket once the handshake is done,
+    /// the caller's to own. `host` is a name, an IPv4 address or an IPv6
+    /// address, with or without brackets. A name is called at the first
+    /// address it resolves to, as libsrt does: `localhost` is usually ::1,
+    /// which a listener on IPv4 alone never answers.
+    ///
+    /// Throws `SrtError`: invalid options before anything is sent,
+    /// `.rejected` with the reason, `.connectTimeout`, `.transport` -- a
+    /// name that does not resolve, among others -- or `.cancelled` when the
+    /// calling task is.
+    public func connect(host: String, port: UInt16, options: SrtOptions = SrtOptions()) async throws -> sending SrtSocket {
+        try await open(.call, host: host, port: port, localPort: nil, options: options, within: options.connectTimeout)
+    }
 
-        let connection = NWConnection(host: .ipv4(address), port: port, using: SrtPortListenerContext.parameters)
-        let queue = DispatchQueue(label: "srt.caller.\(address):\(port)", qos: .userInitiated)
+    /// Meets a peer that calls us at the same moment, from `localPort`, and
+    /// returns the socket as `connect` does. The timeout is ten times the
+    /// connect timeout, as libsrt gives rendezvous.
+    public func rendezvous(host: String, port: UInt16, localPort: UInt16, options: SrtOptions = SrtOptions()) async throws -> sending SrtSocket {
+        try await open(.rendezvous, host: host, port: port, localPort: localPort, options: options, within: options.connectTimeout * 10)
+    }
+
+    private enum Start: String {
+        case call = "Caller"
+        case rendezvous = "Rendezvous"
+    }
+
+    /// One flow to `host`, from `localPort` if given, and the handshake that
+    /// `start` asks for once it is up.
+    private func open(_ start: Start, host: String, port: UInt16, localPort: UInt16?, options: SrtOptions,
+                      within timeout: Duration) async throws -> sending SrtSocket {
+        try options.validate()
+        guard !host.isEmpty else { throw SrtError.invalidOptions("no host to call") }
+
+        let peer = NWEndpoint.Host(userText: host)
+        let parameters = SrtPortListenerContext.parameters
+        if let localPort {
+            let any: NWEndpoint.Host = peer.isIPv6 ? .ipv6(.any) : .ipv4(.any)
+            parameters.requiredLocalEndpoint = .hostPort(host: any, port: NWEndpoint.Port(integerLiteral: localPort))
+            parameters.allowLocalEndpointReuse = true
+        }
+
+        let connection = NWConnection(host: peer, port: NWEndpoint.Port(integerLiteral: port), using: parameters)
+        let queue = DispatchQueue(label: "srt.\(start).\(host):\(port)", qos: .userInitiated)
+        let pending = PendingConnect()
         let logService = self.logService
-        let metricsService = self.metricsService
+        let source = start.rawValue
 
-        /// The local endpoint, and so the connection's identity, is only known
+        /// The local endpoint, and so the flow's identity, is only known
         /// once the UDP socket is up. Build the context then and adopt it.
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
-                logService.log("⚓️", "Caller", "udp ready to \(address):\(port), local \(String(describing: connection.currentPath?.localEndpoint))")
                 guard let self else { connection.cancel(); return }
-                guard let context = ConnectionContext.make(isHost: false, connection, queue: queue,
-                                                           passphrase: passphrase,
+                guard let context = ConnectionContext.make(connection, queue: queue,
+                                                           options: options,
+                                                           onSocket: { pending.succeed($0) },
+                                                           onFailure: { pending.fail(SrtError($0)) },
                                                            logService: logService,
-                                                           managerService: self,
-                                                           metricsService: metricsService) else {
-                    logService.log("⚓️", "Caller", "could not describe connection to \(address):\(port); endpoint \(connection.endpoint), path \(String(describing: connection.currentPath))")
-                    connection.cancel()
+                                                           managerService: self) else {
+                    logService.log(.error, source, "could not describe the flow to \(host):\(port), path \(String(describing: connection.currentPath))")
+                    pending.fail(.transport(.posix(.EAFNOSUPPORT)))
                     return
                 }
-                logService.log("⚓️", "Caller", "handshaking as \(context.udpHeader.sourceIp):\(context.udpHeader.sourcePort) → \(context.udpHeader.destinationIp):\(context.udpHeader.destinationPort)")
+                logService.log(.debug, source, "handshaking from \(context.udpHeader.local) to \(context.udpHeader.remote)")
+                pending.context = context
                 context.adoptReady()
-                context.handshake(address: address, streamId: streamId)
+                switch start {
+                case .call: context.handshake(streamId: options.streamId)
+                case .rendezvous: context.rendezvous(streamId: options.streamId)
+                }
                 let header = context.udpHeader
                 Task { @MainActor in self.addConnection(header: header, connection: context) }
-
-            case .failed(let error):
-                logService.log("⚓️", "Caller", "connect to \(address):\(port) failed: \(error)")
-                connection.cancel()
 
             case .waiting(let error):
-                logService.log("⚓️", "Caller", "connect to \(address):\(port) waiting: \(error)")
-
-            default:
-                logService.log("⚓️", "Caller", "connect to \(address):\(port) state \(state)")
-            }
-        }
-
-        connection.start(queue: queue)
-    }
-
-    public func rendezvous(with address: IPv4Address, port: NWEndpoint.Port, localPort: NWEndpoint.Port, streamId: String?, passphrase: String? = nil) {
-
-        let parameters = SrtPortListenerContext.parameters
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.any), port: localPort)
-        parameters.allowLocalEndpointReuse = true
-
-        let connection = NWConnection(host: .ipv4(address), port: port, using: parameters)
-        let queue = DispatchQueue(label: "srt.rendezvous.\(address):\(port)", qos: .userInitiated)
-        let logService = self.logService
-        let metricsService = self.metricsService
-
-        connection.stateUpdateHandler = { [weak self] state in
-            switch state {
-            case .ready:
-                guard let self else { connection.cancel(); return }
-                guard let context = ConnectionContext.make(isHost: false, connection, queue: queue,
-                                                           passphrase: passphrase,
-                                                           logService: logService,
-                                                           managerService: self,
-                                                           metricsService: metricsService) else {
-                    logService.log("⚓️", "Rendezvous", "could not describe connection to \(address):\(port)")
-                    connection.cancel()
-                    return
-                }
-                logService.log("⚓️", "Rendezvous", "waving as \(context.udpHeader.sourceIp):\(context.udpHeader.sourcePort) → \(address):\(port)")
-                context.adoptReady()
-                context.rendezvous(address: address, streamId: streamId)
-                let header = context.udpHeader
-                Task { @MainActor in self.addConnection(header: header, connection: context) }
+                logService.log(.warning, source, "\(host):\(port) waiting: \(error)")
+                /// A name that does not resolve is not going to.
+                if case .dns = error { pending.fail(.transport(error)) }
 
             case .failed(let error):
-                logService.log("⚓️", "Rendezvous", "to \(address):\(port) failed: \(error)")
-                connection.cancel()
+                logService.log(.error, source, "\(host):\(port) failed: \(error)")
+                pending.fail(.transport(error))
 
             default:
                 break
             }
         }
 
-        connection.start(queue: queue)
+        return try await answer(pending, connection: connection, queue: queue, within: timeout)
     }
 
-    public func addConnection(header: UdpHeader, connection: any SrtConnectionProtocol) {
+    /// Waits for the socket or the failure. One deadline for the whole call
+    /// covers a flow that never gets ready; the handshake's own deadline,
+    /// from when it does, usually answers first. Whatever fails leaves
+    /// nothing half made behind.
+    private func answer(_ pending: PendingConnect, connection: NWConnection, queue: DispatchQueue,
+                        within timeout: Duration) async throws -> sending SrtSocket {
+        let seconds = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
+        do {
+            return try await pending.wait {
+                connection.start(queue: queue)
+                queue.asyncAfter(deadline: .now() + seconds + 0.25) { pending.fail(.connectTimeout) }
+            }
+        } catch {
+            pending.context?.shutdown()
+            connection.cancel()
+            throw error
+        }
+    }
+
+    func addConnection(header: UdpHeader, connection: any SrtConnectionProtocol) {
+        guard !connection.isClosed else { return }
         connections[header] = connection
     }
 
-    nonisolated public func onSocket(_ handler: @escaping @Sendable (sending SrtSocket) -> Void) {
-        socketHandler.withLock { $0 = handler }
-    }
-
-    /// Reader thread. A socket with nobody subscribed is dropped: its inbox
-    /// buffers, its keep-alives go unanswered, and the peer times it out.
-    nonisolated public func addSocket(_ socket: sending SrtSocket) {
-        guard let handler = socketHandler.withLock({ $0 }) else { return }
-        handler(socket)
-    }
-
-    public func removeListener(port: NWEndpoint.Port) {
+    public func removeListener(port: UInt16) {
         guard let listener = listeners[port] else { return }
 
-        for header in connections.keys where header.destinationPort == port.rawValue {
+        /// The flows this listener accepted, and no others: a flow we called
+        /// out on can have the same port number at its far end.
+        for (header, connection) in connections where connection.listenerPort == port {
             removeConnection(header: header)
         }
 
@@ -166,20 +199,42 @@ public final class SrtPortManagerService: SrtPortManagerServiceProtocol {
         listeners[port] = nil
     }
 
-    public func removeConnection(header: UdpHeader) {
+    /// Forgets the flow and closes it: its sockets' peers are told, their
+    /// streams end.
+    func removeConnection(header: UdpHeader) {
         guard let connection = connections.removeValue(forKey: header) else { return }
-        connection.cancel()
+        connection.shutdown()
     }
 
-    public func shutdown(port: NWEndpoint.Port? = nil) {
-        for listener in listeners.values where port == nil || listener.port == port {
+    /// Removes `connection` only while it is still the one registered under
+    /// `header`. A flow reports its own end from another thread, and by the
+    /// time that arrives the listener may have accepted a new flow from the
+    /// same peer address and port. That one has the same header and stays.
+    func removeConnection(header: UdpHeader, connection: any SrtConnectionProtocol) {
+        guard let registered = connections[header], registered === connection else { return }
+        removeConnection(header: header)
+    }
+
+    /// Closes the listener on `port`, or every listener, and forgets it, so
+    /// the port can be listened on again.
+    ///
+    /// With no port, every connection is closed as well, and both registries
+    /// are left empty.
+    public func shutdown(port: UInt16? = nil) {
+        for (key, listener) in listeners where port == nil || key == port {
             listener.close()
+            listeners[key] = nil
+        }
+        if port == nil {
+            for header in connections.keys {
+                removeConnection(header: header)
+            }
         }
     }
 
-    public func shutdownConnection(header: UdpHeader) {
-        guard let connection = connections[header] else { return }
-        connection.shutdown()
+    /// Closes one flow and every socket on it; see `removeConnection`.
+    public func closeConnection(header: UdpHeader) {
+        removeConnection(header: header)
     }
 
 }

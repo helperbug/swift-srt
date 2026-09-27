@@ -113,10 +113,28 @@ final class KeyMaterialTests: XCTestCase {
         XCTAssertEqual(initiator.accept(keyMaterialResponse: SrtEncryption.refusal(.noSecret)).failure, .peerRejected(.noSecret))
     }
 
+    /// The refusal word as srt-live-transmit 1.5.7 puts it on the wire: the
+    /// state in the first byte.
+    func testRefusalTravelsLowByteFirst() {
+        XCTAssertEqual(SrtEncryption.refusal(.noSecret), Data([3, 0, 0, 0]))
+        XCTAssertEqual(SrtEncryption.refusal(.badSecret), Data([4, 0, 0, 0]))
+        XCTAssertEqual(SrtEncryption.refusal(.badCryptoMode), Data([5, 0, 0, 0]))
+    }
+
+    /// Either byte order is understood when reading one.
+    func testRefusalIsReadInEitherByteOrder() throws {
+        let initiator = try SrtEncryption(passphrase: "correct horse battery")
+        XCTAssertEqual(initiator.accept(keyMaterialResponse: Data([4, 0, 0, 0])).failure, .peerRejected(.badSecret))
+        XCTAssertEqual(initiator.accept(keyMaterialResponse: Data([0, 0, 0, 4])).failure, .peerRejected(.badSecret))
+    }
+
+    /// libsrt takes 10 to 80 bytes, counted as UTF-8.
     func testPassphraseLengthIsEnforced() {
-        XCTAssertThrowsError(try SrtEncryption(passphrase: "short"))
-        XCTAssertThrowsError(try SrtEncryption(passphrase: String(repeating: "x", count: 80)))
-        XCTAssertNoThrow(try SrtEncryption(passphrase: String(repeating: "x", count: 79)))
+        XCTAssertThrowsError(try SrtEncryption(passphrase: String(repeating: "x", count: 9)))
+        XCTAssertNoThrow(try SrtEncryption(passphrase: String(repeating: "x", count: 10)))
+        XCTAssertNoThrow(try SrtEncryption(passphrase: String(repeating: "x", count: 80)))
+        XCTAssertThrowsError(try SrtEncryption(passphrase: String(repeating: "x", count: 81)))
+        XCTAssertThrowsError(try SrtEncryption(passphrase: String(repeating: "€", count: 27)), "27 characters, 81 bytes")
     }
 
     /// Key material rides in the conclusion as-is; a word-reversed copy is
@@ -150,7 +168,7 @@ final class KeyMaterialHandshakeTests: XCTestCase {
     func testConclusionResponseCarriesKeyMaterialResponse() throws {
         let encryption = try SrtEncryption(passphrase: "correct horse battery")
         let response = SrtHandshake.makeConclusionResponse(
-            srtSocketID: 7, initialPacketSequenceNumber: 0, synCookie: 0, peerIpAddress: "10.0.0.1".ipStringToData!,
+            srtSocketID: 7, initialPacketSequenceNumber: 0, synCookie: 0, peerIpAddress: "10.0.0.1".ipStringToData!, latency: NegotiatedLatency(own: 120),
             keyMaterialResponse: encryption.keyMaterial, encryptionField: 2)
 
         XCTAssertEqual(response.extensions.count, 2, "HSRSP and KMRSP")

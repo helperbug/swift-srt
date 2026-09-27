@@ -100,10 +100,16 @@ public final class UdpProxy: Sendable {
 
         /// A distinct seed per flow, derived from the run's seed, keeps runs
         /// reproducible while keeping flows independent.
+        ///
+        /// A flow that closes by itself is let go of here, or every one of
+        /// them would stay in `flows` until the proxy stops.
         let flow = Flow(inbound: inbound,
                         outbound: outbound,
                         impairment: Impairment(profile: profile, seed: seed &+ UInt64(index)),
-                        stats: stats)
+                        stats: stats,
+                        closed: { [weak self] flow in
+                            self?.flows.withLock { flows in flows.removeAll { $0 === flow } }
+                        })
 
         flows.withLock { $0.append(flow) }
 
@@ -122,11 +128,20 @@ public final class UdpProxy: Sendable {
         private let held: Mutex<[Direction: Data]> = Mutex([:])
         private let stats: SharedStats
 
-        init(inbound: NWConnection, outbound: NWConnection, impairment: Impairment, stats: SharedStats) {
+        /// Called on the proxy's queue when a read fails, never from `cancel`,
+        /// which the proxy calls while it holds the lock on its flows.
+        private let closed: @Sendable (Flow) -> Void
+
+        init(inbound: NWConnection,
+             outbound: NWConnection,
+             impairment: Impairment,
+             stats: SharedStats,
+             closed: @escaping @Sendable (Flow) -> Void) {
             self.inbound = inbound
             self.outbound = outbound
             self.impairment = Mutex(impairment)
             self.stats = stats
+            self.closed = closed
         }
 
         func cancel() {
@@ -141,7 +156,16 @@ public final class UdpProxy: Sendable {
 
             from.receiveMessage { [weak self] data, _, _, error in
 
-                guard let self, error == nil else { return }
+                guard let self else { return }
+
+                /// A receive error repeats on every later read. Stopping here
+                /// would leave the other direction running, so cancel both;
+                /// the listener opens a new flow on the peer's next datagram.
+                guard error == nil else {
+                    self.cancel()
+                    self.closed(self)
+                    return
+                }
 
                 if let data, !data.isEmpty {
                     self.relay(data, direction: direction, to: to)

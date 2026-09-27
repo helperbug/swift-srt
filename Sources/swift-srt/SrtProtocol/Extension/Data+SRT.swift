@@ -17,55 +17,20 @@
 import Foundation
 
 extension Data {
-    
-    var asHexArray: String {
-        var rows: [String] = []
-        var counter = 0
-        var row = ""
-        
-        for value in self {
-            row += String(format: "%02X", value) + " "
-            counter += 1
-            
-            if counter == 4 {
-                row += " "
-            }
-            
-            if counter == 8 {
-                counter = 0
-                rows.append(row)
-                row = ""
-            }
-        }
-        
-        return rows.joined(separator: "\n")
+
+    /// The big-endian 32-bit word `offset` bytes from the start, or nil when
+    /// it runs past the end.
+    func uint32(at offset: Int) -> UInt32? {
+        guard offset >= 0, offset + 4 <= count else { return nil }
+        let start = startIndex + offset
+        return self[start..<start + 4].reduce(0) { $0 << 8 | UInt32($1) }
     }
-    
-    var asString: String? {
-        if let string = String(data: self, encoding: .utf8) {
-            return string.trimmingCharacters(in: .controlCharacters)
-        }
-        return nil
+
+    /// The big-endian 16-bit word `offset` bytes from the start, or nil when
+    /// it runs past the end.
+    func uint16(at offset: Int) -> UInt16? {
+        guard offset >= 0, offset + 2 <= count else { return nil }
+        let start = startIndex + offset
+        return UInt16(self[start]) << 8 | UInt16(self[start + 1])
     }
-    
-    func toUInt32(from offset: inout Int) -> UInt32 {
-        let size = MemoryLayout<UInt32>.size
-        defer { offset += size }
-        return self.subdata(in: offset..<(offset + size)).reversed().withUnsafeBytes { $0.load(as: UInt32.self) }
-    }
-    
-    func toUInt16(from offset: inout Int) -> UInt16 {
-        let size = MemoryLayout<UInt16>.size
-        defer { offset += size }
-        return self.subdata(in: offset..<(offset + size)).reversed().withUnsafeBytes { $0.load(as: UInt16.self) }
-    }
-    
-    subscript(range: Range<Int>) -> Data {
-        return self.subdata(in: range)
-    }
-    
-    static func random(_ length: Int) -> Data {
-        return Data((0..<length).map { _ in UInt8.random(in: 0...255) })
-    }
-    
 }

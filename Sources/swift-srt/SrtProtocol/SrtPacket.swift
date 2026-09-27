@@ -79,7 +79,9 @@ public struct SrtPacket: Sendable {
 
     }
     
-    init(isData: Bool = false, field1: UInt32, field2: UInt32 = 0, timestamp: UInt32 = UInt32(Date().timeIntervalSince1970), socketID: UInt32, contents: Data) {
+    /// The one encoder of the 16-byte header. The timestamp is set when the
+    /// packet is sent; see stampedForWire.
+    init(isData: Bool = false, field1: UInt32, field2: UInt32 = 0, timestamp: UInt32 = 0, socketID: UInt32, contents: Data) {
         
         var data = Data(capacity: 16 + contents.count)
         
@@ -101,12 +103,13 @@ public struct SrtPacket: Sendable {
         self.data = data
     }
     
+    /// A slice keeps the indices of the buffer it was cut from, and the
+    /// fields are read at offsets counted from zero. The copy starts there.
     init(data: Data) {
-        self.data = data
+        self.data = Data(data)
     }
 
-    /// The same packet with its timestamp field rewritten. Packets are built
-    /// where the protocol logic lives and stamped where they hit the wire.
+    /// The same packet with its timestamp field rewritten.
     func stamped(_ timestamp: UInt32) -> SrtPacket {
         guard data.count >= 16 else { return self }
         var copy = data
@@ -114,14 +117,15 @@ public struct SrtPacket: Sendable {
         withUnsafeBytes(of: &bigEndian) { copy.replaceSubrange(8..<12, with: $0) }
         return SrtPacket(data: copy)
     }
-    
-    public static var blank: SrtPacket {
-        SrtPacket(
-            isData: false,
-            field1: 0,
-            field2: 0,
-            socketID: 0,
-            contents: Data()
-        )
+
+    /// The packet as it goes on the wire at `now`. A control packet is built
+    /// where the protocol logic lives and takes the time it is sent. A data
+    /// packet keeps the time the engine gave it, which is its origin time,
+    /// on the first transmission and on every one after it: the receiver
+    /// plays the packet at the time its timestamp names, and libsrt stamps a
+    /// retransmission with the origin time for that reason (packLostData).
+    func stampedForWire(_ now: UInt32) -> SrtPacket {
+        isData ? self : stamped(now)
     }
+
 }

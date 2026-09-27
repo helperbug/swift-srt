@@ -1,5 +1,5 @@
 //
-//  ListenerContext.swift
+//  SrtPortListenerContext.swift
 //  swift-srt
 //
 //  Created by Ben Waidhofer on 6/15/2024.
@@ -14,54 +14,73 @@
 //  No libsrt code is included; see README for licensing and trademark.
 //
 
-import Combine
 import Foundation
 import Network
 import Synchronization
 
-/// Owns one bound UDP port and the connections accepted on it.
-public final class SrtPortListenerContext: SrtPortListenerProtocol, Sendable {
+/// Owns the NWListener for one UDP port, and hands each flow it accepts to
+/// a ConnectionContext of its own.
+final class SrtPortListenerContext: SrtPortListenerProtocol, Sendable {
 
-    public let endpoint: IPv4Address
-    public let port: NWEndpoint.Port
-    public let states: AsyncStream<SrtPortListnerStates>
-    public let passphrase: String?
+    /// The one local address listened on, or nil for every address, IPv4
+    /// and IPv6.
+    let localAddress: String?
+    let port: NWEndpoint.Port
+    let states: AsyncStream<SrtPortListenerStates>
+    let options: SrtOptions
+    let accept: (@Sendable (SrtConnectionRequest) -> SrtAcceptDecision)?
+    /// Every socket a caller brings up here goes to this.
+    let onSocket: @Sendable (sending SrtSocket) -> Void
 
     let queue: DispatchQueue
     let logService: LogServiceProtocol
-    let managerService: SrtPortManagerServiceProtocol
-    let metricsService: SrtMetricsServiceProtocol
+    let managerService: SrtPortManagerService
 
-    private let stateContinuation: AsyncStream<SrtPortListnerStates>.Continuation
+    private let stateContinuation: AsyncStream<SrtPortListenerStates>.Continuation
 
     struct Confined {
         var listener: NWListener?
         var state: SrtPortListenerState = SrtPortListenerNoneState()
+        /// Set by close; a retry scheduled before it does nothing.
+        var closed = false
     }
 
     private let confined = Mutex(Confined())
 
-    public static var parameters: NWParameters {
+    static var parameters: NWParameters {
         let srtProtocol = NWProtocolFramer.Options(definition: SrtProtocolFramer.definition)
         let parameters = NWParameters(dtls: nil, udp: NWProtocolUDP.Options())
         parameters.defaultProtocolStack.applicationProtocols.insert(srtProtocol, at: 0)
         return parameters
     }
 
-    public init(endpoint: IPv4Address,
-                port: NWEndpoint.Port,
-                passphrase: String? = nil,
-                logService: LogServiceProtocol,
-                managerService: SrtPortManagerServiceProtocol,
-                metricsService: SrtMetricsServiceProtocol) {
+    /// A listener on every local address, or on `localAddress` alone.
+    func makeListener() throws -> NWListener {
+        let parameters = Self.parameters
+        guard let localAddress else {
+            return try NWListener(using: parameters, on: port)
+        }
+        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(userText: localAddress), port: port)
+        parameters.allowLocalEndpointReuse = true
+        return try NWListener(using: parameters)
+    }
 
-        self.endpoint = endpoint
+    init(localAddress: String? = nil,
+                port: NWEndpoint.Port,
+                options: SrtOptions = SrtOptions(),
+                accept: (@Sendable (SrtConnectionRequest) -> SrtAcceptDecision)? = nil,
+                onSocket: @escaping @Sendable (sending SrtSocket) -> Void,
+                logService: LogServiceProtocol,
+                managerService: SrtPortManagerService) {
+
+        self.localAddress = localAddress
         self.port = port
-        self.passphrase = passphrase
+        self.options = options
+        self.accept = accept
+        self.onSocket = onSocket
         self.queue = DispatchQueue(label: "srt.listener.\(port)", qos: .userInitiated)
         self.logService = logService
         self.managerService = managerService
-        self.metricsService = metricsService
 
         (states, stateContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(16))
 
@@ -73,16 +92,24 @@ public final class SrtPortListenerContext: SrtPortListenerProtocol, Sendable {
         }
     }
 
-    public var listenerState: SrtPortListnerStates {
+    var listenerState: SrtPortListenerStates {
         confined.withLock { $0.state.name }
     }
 
-    public func close() {
+    /// Stops listening for good: the port is released, no retry brings the
+    /// listener back, and `states` ends.
+    func close() {
         confined.withLock { confined in
             confined.listener?.cancel()
             confined.listener = nil
+            confined.closed = true
             transition(&confined, to: .none)
         }
+        stateContinuation.finish()
+    }
+
+    deinit {
+        confined.withLock { $0.listener?.cancel() }
     }
 
     // MARK: Queue callbacks (take the lock)
@@ -97,6 +124,7 @@ public final class SrtPortListenerContext: SrtPortListenerProtocol, Sendable {
     /// Back to the none state and re-arm; used by the error state's retry.
     func restart() {
         confined.withLock { confined in
+            guard !confined.closed, confined.state.name == .error else { return }
             transition(&confined, to: .none).auto(&confined, self)
         }
     }
@@ -105,13 +133,14 @@ public final class SrtPortListenerContext: SrtPortListenerProtocol, Sendable {
 
     func accept(_ connection: NWConnection) {
 
-        guard let context = ConnectionContext.make(isHost: true,
-                                                   connection,
-                                                   passphrase: passphrase,
+        guard let context = ConnectionContext.make(connection,
+                                                   options: options,
+                                                   listenerPort: port.rawValue,
+                                                   accept: accept,
+                                                   onSocket: onSocket,
                                                    logService: logService,
-                                                   managerService: managerService,
-                                                   metricsService: metricsService) else {
-            log("Could not describe accepted connection")
+                                                   managerService: managerService) else {
+            log(.error, "Could not describe accepted connection from \(connection.endpoint)")
             connection.cancel()
             return
         }
@@ -123,14 +152,14 @@ public final class SrtPortListenerContext: SrtPortListenerProtocol, Sendable {
         Task { @MainActor in manager.addConnection(header: header, connection: context) }
     }
 
-    func log(_ message: String) {
-        logService.log("⚓️", "Listener", message)
+    func log(_ level: LogLevel, _ message: @autoclosure () -> String) {
+        logService.log(level, "Listener", message())
     }
 
     // MARK: Confined (call only with the lock held)
 
     @discardableResult
-    func transition(_ confined: inout Confined, to state: SrtPortListnerStates) -> SrtPortListenerState {
+    func transition(_ confined: inout Confined, to state: SrtPortListenerStates) -> SrtPortListenerState {
 
         let newState: SrtPortListenerState
 
@@ -143,8 +172,11 @@ public final class SrtPortListenerContext: SrtPortListenerProtocol, Sendable {
         confined.state = newState
         stateContinuation.yield(state)
 
-        /// The error state schedules its own retry back into .none.
+        /// The error state schedules its own retry back into .none. The
+        /// listener that failed is let go first, so it holds nothing.
         if state == .error {
+            confined.listener?.cancel()
+            confined.listener = nil
             newState.auto(&confined, self)
         }
 

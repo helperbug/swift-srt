@@ -14,20 +14,23 @@
 //  No libsrt code is included; see README for licensing and trademark.
 //
 
-import Combine
 import Foundation
 
-public struct LogEntry: Sendable {
-    public let icon: String
-    public let source: String
-    public let message: String
+/// How much a log line matters.
+public enum LogLevel: Int, Sendable, Comparable {
+    case debug
+    case info
+    case warning
+    case error
+
+    public static func < (lhs: LogLevel, rhs: LogLevel) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
 }
 
-public protocol LogServiceProtocol: ServiceProtocol {
-
-    /// Every log line, for anything that wants to observe them.
-    var entries: AsyncStream<LogEntry> { get }
-
-    func log(_ icon: String, _ source: String, _ message: String)
-
+/// Where the library's log lines go. `source` names the part that wrote the
+/// line: Connection, Listener, Port Manager. The message is an autoclosure,
+/// so a line nobody wants is never built.
+public protocol LogServiceProtocol: Sendable {
+    func log(_ level: LogLevel, _ source: String, _ message: @autoclosure () -> String)
 }

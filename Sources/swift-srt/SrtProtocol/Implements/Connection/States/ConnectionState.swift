@@ -36,7 +36,7 @@ extension ConnectionState {
     /// Network events arriving in a state that has no use for them are dropped,
     /// never trapped on.
     func onStateChanged(_ confined: inout ConnectionContext.Confined, _ context: ConnectionContext, state: NWConnection.State) -> SrtSocket? {
-        context.log("Ignoring \(state) in connection state \(name.label)")
+        context.log(.debug, "Ignoring \(state) in connection state \(name.label)")
         return nil
     }
 
@@ -61,7 +61,7 @@ struct ConnectionFailedState: ConnectionState {
     let name: ConnectionStates = .failed
 
     func auto(_ confined: inout ConnectionContext.Confined, _ context: ConnectionContext) -> SrtSocket? {
-        context.cancel()
+        context.cancelTransport()
         context.notifyClosed(&confined)
         return nil
     }

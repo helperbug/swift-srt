@@ -16,7 +16,7 @@
 
 import Foundation
 
-public class SrtCallerContext {
+class SrtCallerContext {
     
     let srtSocketID: UInt32
 
@@ -35,22 +35,34 @@ public class SrtCallerContext {
     /// The stream's keys once the exchange has succeeded.
     private(set) var encryption: SrtEncryption?
 
-    /// Why the exchange failed, if it did.
-    private(set) var encryptionError: SrtEncryptionError?
 
     /// Path the caller asks the listener for, sent as SRT_CMD_SID.
     let streamId: String?
 
     /// Accumulated by the states while an event is handled, then returned.
     private var actions: [HandshakeAction] = []
+    /// The last request sent, for retransmission while waiting.
+    private var lastSent: (SrtPacket, Data)?
 
     /// Parameters the listener agreed to in its conclusion response.
     /// The peer's initial packet sequence number, from its conclusion message.
     private(set) var peerInitialSequence: UInt32?
     private(set) var srtVersion: UInt32?
     private(set) var srtFlags: UInt32?
-    private(set) var receiverTsbpdDelay: UInt16?
-    private(set) var senderTsbpdDelay: UInt16?
+    /// Our latency, and the key length we were configured with, if any.
+    let latency: UInt16
+    let keyLength: SrtKeyLength?
+    /// The key length the listener advertised in its induction response.
+    var advertisedKeyLength: SrtKeyLength?
+    /// What the listener's conclusion response settled.
+    private(set) var negotiatedLatency: NegotiatedLatency?
+    private(set) var negotiatedMss: UInt32?
+
+    /// libsrt's initiator (checkUpdateCryptoKeyLen): its own setting, else
+    /// what the listener advertised, else AES-128.
+    var chosenKeyLength: SrtKeyLength {
+        keyLength ?? advertisedKeyLength ?? .aes128
+    }
 
     /// The current handshake phase, observable so callers and tests can tell an
     /// established connection from one still negotiating.
@@ -65,8 +77,12 @@ public class SrtCallerContext {
         peerIpAddress: Data,
         encrypted: Bool,
         passphrase: String? = nil,
-        streamId: String? = nil
+        streamId: String? = nil,
+        latency: UInt16 = NegotiatedLatency.defaultMilliseconds,
+        keyLength: SrtKeyLength? = nil
     ) {
+        self.latency = latency
+        self.keyLength = keyLength
 
         self.srtSocketID = srtSocketID
         self.initialPacketSequenceNumber = initialPacketSequenceNumber
@@ -75,7 +91,7 @@ public class SrtCallerContext {
         self.encrypted = encrypted
         self.passphrase = passphrase
         self.streamId = streamId
-        self._state = StrCallerStartState()
+        self._state = SrtCallerStartState()
         
     }
 
@@ -95,16 +111,35 @@ public class SrtCallerContext {
         self.encryption = encryption
     }
 
-    func fail(encryption error: SrtEncryptionError) {
-        self.encryptionError = error
+    /// The handshake is over and did not succeed: say why and stop.
+    func fail(_ reason: SrtRejectReason) {
+        actions.append(.failed(reason))
+        set(newState: .shutdown)
+    }
+
+    /// We refuse the listener's answer: one SHUTDOWN to the socket it made
+    /// for us, so it does not wait out a timeout, then stop.
+    func refuse(_ reason: SrtRejectReason, to listenerSocket: UInt32) {
+        send(SrtPacket(field1: ControlTypes.shutdown.asField, socketID: listenerSocket, contents: Data()), Data())
+        fail(reason)
     }
 
     func send(_ packet: SrtPacket, _ contents: Data) {
+        lastSent = (packet, contents)
         actions.append(.send(packet, contents))
     }
 
     func socketCreated(_ engine: SrtSocketContext) {
-        actions.append(.socketCreated(engine))
+        actions.append(.socketCreated(engine, reply: nil))
+    }
+
+    /// Nothing heard in a while: send the last request again, as libsrt's
+    /// startConnect does every 250 ms. The same bytes, not a rebuilt request,
+    /// which would carry a new stream key.
+    func retry() -> [HandshakeAction] {
+        guard state == .inductionRequesting || state == .conclusionRequesting, let lastSent else { return [] }
+        actions.append(.send(lastSent.0, lastSent.1))
+        return drain()
     }
 
     private func drain() -> [HandshakeAction] {
@@ -118,8 +153,8 @@ public class SrtCallerContext {
         self.peerInitialSequence = handshake.initialPacketSequenceNumber
         self.srtVersion = handshake.srtVersion
         self.srtFlags = handshake.srtFlags
-        self.receiverTsbpdDelay = handshake.receiverTsbpdDelay
-        self.senderTsbpdDelay = handshake.senderTsbpdDelay
+        self.negotiatedLatency = .initiating(own: latency, from: handshake)
+        self.negotiatedMss = min(SrtHandshake.defaultMss, handshake.maximumTransmissionUnitSize)
 
     }
     

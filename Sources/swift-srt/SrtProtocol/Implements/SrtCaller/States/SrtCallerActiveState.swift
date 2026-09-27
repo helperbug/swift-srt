@@ -40,8 +40,10 @@ struct SrtCallerActiveState: SrtCallerState {
         /// Carry across what the listener agreed to in its conclusion response.
         socket.srtVersion = context.srtVersion
         socket.srtFlags = context.srtFlags
-        socket.receiverTsbpdDelay = context.receiverTsbpdDelay
-        socket.senderTsbpdDelay = context.senderTsbpdDelay
+        let latency = context.negotiatedLatency ?? NegotiatedLatency(own: context.latency)
+        socket.receiveLatencyMilliseconds = latency.receive
+        socket.peerLatencyMilliseconds = latency.peer
+        socket.payloadSize = SrtHandshake.payloadSize(forMss: context.negotiatedMss ?? SrtHandshake.defaultMss)
         socket.streamId = context.streamId
 
         context.socketCreated(socket)

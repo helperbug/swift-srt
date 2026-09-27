@@ -1,5 +1,5 @@
 //
-//  ListenerReadyState.swift
+//  SrtPortListenerReadyState.swift
 //  swift-srt
 //
 //  Created by Ben Waidhofer on 6/15/2024.
@@ -21,7 +21,7 @@ import Network
 
 struct SrtPortListenerReadyState: SrtPortListenerState {
 
-    let name: SrtPortListnerStates = .ready
+    let name: SrtPortListenerStates = .ready
 
     func onStateChanged(_ confined: inout SrtPortListenerContext.Confined, _ context: SrtPortListenerContext, state: NWListener.State) {
 
@@ -29,7 +29,7 @@ struct SrtPortListenerReadyState: SrtPortListenerState {
         case .cancelled:
             context.transition(&confined, to: .none)
         case .failed(let error):
-            context.log("Listener failed: \(error)")
+            context.log(.error, "Listener failed: \(error)")
             context.transition(&confined, to: .error)
         default:
             break

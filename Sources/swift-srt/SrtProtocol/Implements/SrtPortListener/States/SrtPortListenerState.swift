@@ -1,5 +1,5 @@
 //
-//  ListenerState.swift
+//  SrtPortListenerState.swift
 //  swift-srt
 //
 //  Created by Ben Waidhofer on 6/15/2024.
@@ -23,7 +23,7 @@ import Network
 /// through the inout parameter.
 protocol SrtPortListenerState {
 
-    var name: SrtPortListnerStates { get }
+    var name: SrtPortListenerStates { get }
 
     func onStateChanged(_ confined: inout SrtPortListenerContext.Confined, _ context: SrtPortListenerContext, state: NWListener.State)
     func auto(_ confined: inout SrtPortListenerContext.Confined, _ context: SrtPortListenerContext)
@@ -35,7 +35,7 @@ protocol SrtPortListenerState {
 extension SrtPortListenerState {
 
     func onStateChanged(_ confined: inout SrtPortListenerContext.Confined, _ context: SrtPortListenerContext, state: NWListener.State) {
-        context.log("Ignoring \(state) in listener state \(name.label)")
+        context.log(.debug, "Ignoring \(state) in listener state \(name.label)")
     }
 
     func auto(_ confined: inout SrtPortListenerContext.Confined, _ context: SrtPortListenerContext) { }

@@ -16,67 +16,36 @@
 
 import CryptoKit
 import Foundation
+import Network
 
-public struct UdpHeader: Sendable {
-    public let sourceIp: String
-    public let sourcePort: UInt16
-    public let destinationIp: String
-    public let destinationPort: UInt16
-    public let interface: String
-    public let interfaceType: String
+/// The two ends of one UDP flow, the same way round in every role: `local`
+/// is this machine and `remote` the peer. The manager keys its flows by it.
+public struct UdpHeader: Hashable, Sendable {
+    public let local: NWEndpoint
+    public let remote: NWEndpoint
 
+    public init(local: NWEndpoint, remote: NWEndpoint) {
+        self.local = local
+        self.remote = remote
+    }
+
+    /// The SYN cookie a listener hands this flow: the 64-second time bucket,
+    /// and a hash of both ends and the bucket, as libsrt's bake() makes it.
     var cookie: UInt32 {
-        makeSynCookie()
-    }
-    
-    private func makeSynCookie(mss: UInt8 = 5) -> UInt32 {
-        
-        let destinationIpBytes: [UInt8] = destinationIp.split(separator: ".").compactMap { UInt8($0) }
-        let destinationPortByte: Data = withUnsafeBytes(of: destinationPort.bigEndian) { Data($0) }
-        let sourceIpBytes: [UInt8] = sourceIp.split(separator: ".").compactMap { UInt8($0) }
-        let sourcePortByte: Data = withUnsafeBytes(of: sourcePort.bigEndian) { Data($0) }
-        let timestamp = UInt8((UInt32(Date().timeIntervalSince1970) / 64) % 32)
-        
-        var concatenatedData = Data()
-        concatenatedData.append(contentsOf: destinationIpBytes)
-        concatenatedData.append(destinationPortByte)
-        concatenatedData.append(contentsOf: sourceIpBytes)
-        concatenatedData.append(sourcePortByte)
-        concatenatedData.append(timestamp)
-        
-        // Generate cryptographic hash (bottom 24 bits)
-        let hash = SHA256.hash(data: concatenatedData)
-        let hash24Bits = hash.prefix(3).reduce(0) { (result, byte) in (result << 8) | UInt32(byte) }
-        
-        // Combine timestamp, mss, and hash to form the SYN cookie
-        let result = (UInt32(timestamp) << 27) | (UInt32(mss) << 24) | (hash24Bits & 0x00FFFFFF)
-        
-        //        print("MSS is \(mss)")
-        //        print("Result (bits): \(binaryString)")
-        //        let binaryString = String(result, radix: 2)
-        
-        return result
-    }
-    
-    public static var blank: UdpHeader {
-        .init(
-            sourceIp: "-",
-            sourcePort: 0,
-            destinationIp: "-",
-            destinationPort: 0,
-            interface: "-",
-            interfaceType: "-"
-        )
-    }
-}
+        let bucket = UInt8((UInt32(Date().timeIntervalSince1970) / 64) % 32)
+        let mss: UInt32 = 5
 
-extension UdpHeader: Hashable {
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(sourceIp)
-        hasher.combine(sourcePort)
-        hasher.combine(destinationIp)
-        hasher.combine(destinationPort)
-        hasher.combine(interface)
-        hasher.combine(interfaceType)
+        var bytes = Data()
+        bytes.append(local.cookieBytes)
+        bytes.append(remote.cookieBytes)
+        bytes.append(bucket)
+
+        let hash = SHA256.hash(data: bytes).prefix(3).reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        return UInt32(bucket) << 27 | mss << 24 | hash
+    }
+
+    public static var blank: UdpHeader {
+        let nowhere = NWEndpoint.hostPort(host: .ipv4(.any), port: 0)
+        return UdpHeader(local: nowhere, remote: nowhere)
     }
 }

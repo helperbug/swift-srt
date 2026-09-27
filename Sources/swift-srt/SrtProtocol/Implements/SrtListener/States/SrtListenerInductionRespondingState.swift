@@ -35,37 +35,50 @@ struct SrtListenerInductionRespondingState: SrtListenerState {
             /// A mismatched cookie is a forged or stale packet. Drop it and stay
             /// put; tearing the listener down here would let any peer cancel a
             /// handshake in progress.
-            print("Ignoring conclusion request with an unrecognised cookie")
             return
 
         }
 
         guard handshake.hasUsableTransmissionParameters else {
-
-            print("Ignoring conclusion request with unusable transmission parameters")
             return
 
         }
 
+        /// A peer libsrt would not take is refused, and told why.
+        if let reason = handshake.refusal(expecting: .handshakeRequest) {
+            context.refuse(reason)
+            return
+        }
+
         context.apply(handshake: handshake)
 
-        /// Key exchange. A caller that offers keys gets them back if our
-        /// passphrase unwraps them; one that offers none while we require them
-        /// is refused, as libsrt's enforced encryption does.
+        /// The application decides, knowing the stream ID, before any keys
+        /// are looked at -- libsrt runs its listen callback at the same point.
+        if let accept = context.accept {
+            let request = SrtConnectionRequest(streamId: handshake.streamId, remoteEndpoint: context.remoteEndpoint)
+            switch accept(request) {
+            case .accept(let passphrase):
+                context.use(passphrase: passphrase)
+            case .reject(let reason):
+                context.refuse(reason)
+                return
+            }
+        }
+
+        /// Key exchange, as libsrt's enforced encryption: a caller must offer
+        /// keys exactly when we require them, and they must unwrap. Otherwise
+        /// it is refused on the wire -- 1011 for a passphrase on one side
+        /// only, 1010 for a wrong one.
         if let request = handshake.keyMaterialRequest {
             switch SrtEncryption.respond(toKeyMaterial: request, passphrase: context.passphrase) {
             case .success(let encryption):
                 context.install(encryption: encryption)
             case .failure(let error):
-                print("Listener: key exchange failed: \(error)")
-                context.fail(encryption: error)
-                context.set(newState: .inducted).auto(context)   // answers with the refusal, then stops
+                context.refuse(SrtRejectReason(error))
                 return
             }
         } else if context.passphrase != nil {
-            print("Listener: caller offered no key material; refusing to run in the clear")
-            context.fail(encryption: .noSecret)
-            context.set(newState: .shutdown)
+            context.refuse(.unsecure)
             return
         }
 

@@ -19,52 +19,44 @@ import Foundation
 import Network
 
 /// Represents a handshake control packet used to exchange peer configurations, agree on connection parameters, and establish a connection.
-public struct SrtHandshake {
-    // public let data: Data
-    
+struct SrtHandshake {
+
     /// The handshake version number. Currently used values are 4 and 5. Values greater than 5 are reserved for future use.
-    public let hsVersion: HandshakeVersions
+    let hsVersion: HandshakeVersions
     
     /// Block cipher family and key size. The default value is 0 (no encryption advertised). If neither peer advertises encryption, AES-128 is selected by default.
-    public let encryptionField: UInt16
+    let encryptionField: UInt16
     
     /// Message specific extension related to Handshake Type field. Must be set to 0 except for specific messages like INDUCTION or CONCLUSION.
-    public let extensionField: UInt16
+    let extensionField: UInt16
     
     /// The sequence number of the very first data packet to be sent.
-    public let initialPacketSequenceNumber: UInt32
+    let initialPacketSequenceNumber: UInt32
     
     /// Maximum Transmission Unit (MTU) size, in bytes. This value is typically set to 1500 bytes.
-    public let maximumTransmissionUnitSize: UInt32
+    let maximumTransmissionUnitSize: UInt32
     
     /// The maximum number of data packets allowed to be "in flight".
-    public let maximumFlowWindowSize: UInt32
+    let maximumFlowWindowSize: UInt32
     
     /// Indicates the handshake packet type.
-    public let handshakeType: HandshakeTypes
+    let handshakeType: HandshakeTypes
     
     /// ID of the source SRT socket from which a handshake packet is issued.
-    public let srtSocketID: UInt32
+    let srtSocketID: UInt32
     
     /// Randomized value used for processing a handshake.
-    public let synCookie: UInt32
+    let synCookie: UInt32
     
     /// IPv4 or IPv6 address of the packet's sender.
-    public let peerIPAddress: Data
+    let peerIPAddress: Data
     
-    /// Used to process an integrated handshake extension.
-    public let extensionType: HandshakeExtensionTypes
-    
-    /// The length of the Extension Contents field in four-byte blocks.
-    public let extensionLength: UInt16
-    
-    /// The payload of the extension.
-    public let extensionContents: Data
-    
-    public let extensions: [HandshakeExtensionTypes: Data]
+    /// The extension blocks, by type: HSREQ or HSRSP, key material, stream
+    /// ID and the rest.
+    let extensions: [HandshakeExtensionTypes: Data]
     
     /// Serializes the struct to Data.
-    public var data: Data {
+    var data: Data {
         var data = Data()
         data.append(contentsOf: hsVersion.rawValue.bytes)
         data.append(contentsOf: encryptionField.bytes)
@@ -77,52 +69,58 @@ public struct SrtHandshake {
         data.append(contentsOf: synCookie.bytes)
         data.append(peerIPAddress)
         
-        if extensions.count > 0 {
-            /// Extensions are TLVs. A dictionary has no order of its own, so emit them
-            /// by ascending type to keep the encoding deterministic — libsrt expects
-            /// HSREQ/HSRSP (1, 2) ahead of the KM (3, 4) and config (5+) blocks.
-            extensions.sorted { $0.key.rawValue < $1.key.rawValue }.forEach { ext in
-
-                data.append(contentsOf: ext.key.rawValue.bytes)
-                data.append(contentsOf: UInt16(ext.value.count / 4).bytes)
-                data.append(ext.value)
-
-            }
-        } else if extensionType != .none {
-            data.append(contentsOf: extensionType.rawValue.bytes)
-            data.append(contentsOf: extensionLength.bytes)
-            data.append(extensionContents)
+        /// Extensions are TLVs. A dictionary has no order of its own, so emit them
+        /// by ascending type to keep the encoding deterministic — libsrt expects
+        /// HSREQ/HSRSP (1, 2) ahead of the KM (3, 4) and config (5+) blocks.
+        for (type, contents) in extensions.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+            data.append(contentsOf: type.rawValue.bytes)
+            data.append(contentsOf: UInt16(contents.count / 4).bytes)
+            data.append(contents)
         }
         
         return data
     }
     
+    /// The fixed part of a handshake: eight 32-bit words and the 16-byte peer
+    /// address. libsrt refuses anything shorter, and so does this.
+    static let fixedSize = 48
+
     /// Initializes a new instance from data.
-    public init?(data: Data) {
-        var offset = 0
-        self.hsVersion = HandshakeVersions(rawValue: data.toUInt32(from: &offset)) ?? .none
-        self.encryptionField = data.toUInt16(from: &offset)
-        self.extensionField = data.toUInt16(from: &offset)
-        self.initialPacketSequenceNumber = data.toUInt32(from: &offset)
-        self.maximumTransmissionUnitSize = data.toUInt32(from: &offset)
-        self.maximumFlowWindowSize = data.toUInt32(from: &offset)
-        let type = HandshakeTypes(rawValue: data.toUInt32(from: &offset)) ?? .done
-        self.handshakeType = type
-        self.srtSocketID = data.toUInt32(from: &offset)
-        self.synCookie = data.toUInt32(from: &offset)
-        
-        guard offset + 16 <= data.count else {
+    init?(data bytes: Data) {
+        /// libsrt refuses a handshake shorter than the fixed part.
+        guard bytes.count >= Self.fixedSize else {
             return nil
         }
-        
-        self.peerIPAddress = data.subdata(in: offset..<(offset + 16))
-        offset += 16
-        
+
+        /// A slice keeps its parent's indices; the offsets below count from zero.
+        let data = Data(bytes)
+
+        /// A type that is neither a known handshake nor a refusal is not a
+        /// handshake we can act on.
+        guard let version = data.uint32(at: 0), let encryptionField = data.uint16(at: 4), let extensionField = data.uint16(at: 6),
+              let initialSequence = data.uint32(at: 8), let mtu = data.uint32(at: 12), let window = data.uint32(at: 16),
+              let rawType = data.uint32(at: 20), let type = HandshakeTypes(rawValue: rawType),
+              let socketId = data.uint32(at: 24), let cookie = data.uint32(at: 28) else {
+            return nil
+        }
+        self.hsVersion = HandshakeVersions(rawValue: version) ?? .none
+        self.encryptionField = encryptionField
+        self.extensionField = extensionField
+        self.initialPacketSequenceNumber = initialSequence
+        self.maximumTransmissionUnitSize = mtu
+        self.maximumFlowWindowSize = window
+        self.handshakeType = type
+        self.srtSocketID = socketId
+        self.synCookie = cookie
+        self.peerIPAddress = data.subdata(in: 32..<Self.fixedSize)
+
         var extensions: [HandshakeExtensionTypes: Data] = [:]
-        
-        while offset + 4 <= data.count {
-            let extensionType = HandshakeExtensionTypes(rawValue: data.toUInt16(from: &offset)) ?? .none
-            let extensionLength = Int(data.toUInt16(from: &offset)) * 4
+        var offset = Self.fixedSize
+
+        while let rawExtension = data.uint16(at: offset), let blocks = data.uint16(at: offset + 2) {
+            let extensionType = HandshakeExtensionTypes(rawValue: rawExtension) ?? .none
+            let extensionLength = Int(blocks) * 4
+            offset += 4
 
             /// The length is attacker-controlled, so never read past the buffer.
             guard offset + extensionLength <= data.count else {
@@ -134,16 +132,6 @@ public struct SrtHandshake {
         }
         
         self.extensions = extensions
-        
-//        if let handshakeExtensionData = extensions[.handshakeRequest] {
-//            // self.handshakeExtensionMessage = HandshakeExtensionMessage(handshakeExtensionData)
-//        } else {
-//            // self.handshakeExtensionMessage = nil
-//        }
-        
-        self.extensionType = .none
-        self.extensionLength = UInt16(0)
-        self.extensionContents = Data()
     }
     
     var isInductionRequest: Bool {
@@ -181,12 +169,12 @@ public struct SrtHandshake {
         hsVersion == .version5 &&
         handshakeType == .conclusion &&
         srtSocketID != 0 &&
-        (extensions[.handshakeResponse] != nil || extensionType == .handshakeResponse)
+        extensions[.handshakeResponse] != nil
     }
 
 }
 
-public extension SrtHandshake {
+extension SrtHandshake {
     init(
         hsVersion: HandshakeVersions,
         encryptionField: UInt16,
@@ -198,9 +186,6 @@ public extension SrtHandshake {
         srtSocketID: UInt32,
         synCookie: UInt32,
         peerIPAddress: Data,
-        extensionType: HandshakeExtensionTypes,
-        extensionLength: UInt16,
-        extensionContents: Data,
         extensions: [HandshakeExtensionTypes: Data] = [:]
     ) {
         self.hsVersion = hsVersion
@@ -213,9 +198,6 @@ public extension SrtHandshake {
         self.srtSocketID = srtSocketID
         self.synCookie = synCookie
         self.peerIPAddress = peerIPAddress
-        self.extensionType = extensionType
-        self.extensionLength = extensionLength
-        self.extensionContents = extensionContents
         self.extensions = extensions
     }
     
@@ -235,15 +217,12 @@ public extension SrtHandshake {
             encryptionField: encryptionField,
             extensionField: 0x4A17, // SRT Magic Value
             initialPacketSequenceNumber: initialPacketSequenceNumber,
-            maximumTransmissionUnitSize: 1500,
-            maximumFlowWindowSize: 8192,
+            maximumTransmissionUnitSize: defaultMss,
+            maximumFlowWindowSize: defaultFlowWindow,
             handshakeType: .induction,
             srtSocketID: srtSocketID,
             synCookie: synCookie,
-            peerIPAddress: peerIpAddress,
-            extensionType: .none,
-            extensionLength: 0,
-            extensionContents: Data()
+            peerIPAddress: peerIpAddress
         )
     }
 
@@ -256,27 +235,38 @@ public extension SrtHandshake {
     static let maximumTransmissionUnitSize: UInt32 = 65536
 
     /// Payload bytes left once the UDP/IPv4 and SRT headers are accounted for.
-    var usablePayloadSize: Int {
-        Int(maximumTransmissionUnitSize) - 28 - 16
+    /// Our MSS, libsrt's default. The smaller of the two ends' is used.
+    static let defaultMss: UInt32 = 1500
+    /// The flow window we announce: libsrt's receive buffer, in packets.
+    static let defaultFlowWindow: UInt32 = 8192
+
+    /// The payload that fits an MSS: less the IPv4 and UDP headers and SRT's
+    /// own, and never more than the 1316 of live mode.
+    static func payloadSize(forMss mss: UInt32) -> Int {
+        max(0, min(1316, Int(mss) - 28 - 16))
     }
 
     /// Peer-supplied transmission parameters have to be usable before anything
-    /// sizes a buffer from them.
+    /// sizes a buffer from them. The initial sequence number and the flow
+    /// window follow libsrt's CHandShake::valid(): a window of fewer than two
+    /// packets is refused, and so is a sequence number of 0x7FFFFFFF as well
+    /// as anything above it. Above it there are no packets, and a socket
+    /// that waits for one never delivers anything.
     var hasUsableTransmissionParameters: Bool {
         maximumTransmissionUnitSize >= Self.minimumTransmissionUnitSize &&
         maximumTransmissionUnitSize <= Self.maximumTransmissionUnitSize &&
-        maximumFlowWindowSize > 0
+        maximumFlowWindowSize >= 2 &&
+        initialPacketSequenceNumber < SrtSequence.maximum
     }
 
     /// SRT version this package advertises, formed as major * 0x10000 + minor * 0x100 + patch.
     /// Tracks libsrt 1.5.7 (2026-08-27).
     static let srtLibraryVersion: UInt32 = 0x00010507
 
-    /// TSBPDSND | TSBPDRCV | CRYPT | TLPKTDROP | PERIODICNAK | REXMITFLG | STREAM as libsrt sends them.
-    static let defaultSrtFlags: UInt32 = 0xbf
+    /// The flags we send, as libsrt sends them in live mode; see SrtHandshakeFlags.live.
+    static let defaultSrtFlags: UInt32 = SrtHandshakeFlags.live.rawValue
 
     /// Latency budget in milliseconds.
-    static let defaultTsbpdDelay: UInt16 = 120
 
     /// The extension field is a bitmap of which extension groups follow, so it has
     /// to be derived from the extensions actually being sent rather than hardcoded.
@@ -314,26 +304,28 @@ public extension SrtHandshake {
             encryptionField: encryptionField,
             extensionField: extensionField(for: extensions),
             initialPacketSequenceNumber: initialPacketSequenceNumber,
-            maximumTransmissionUnitSize: 1500,
-            maximumFlowWindowSize: 8192,
+            maximumTransmissionUnitSize: defaultMss,
+            maximumFlowWindowSize: defaultFlowWindow,
             handshakeType: .conclusion,
             srtSocketID: srtSocketID,
             synCookie: synCookie,
             peerIPAddress: peerIpAddress,
-            extensionType: .none,
-            extensionLength: 0,
-            extensionContents: Data(),
             extensions: extensions
         )
     }
 
     /// The Handshake Extension Message MUST be present in the conclusion response,
     /// carried as HSRSP. The response does not echo the cookie back.
-    static func makeConclusionResponse(
+    ///
+    /// HSRSP carries the latency both ways as the responder settled it: RCV is
+    /// what we receive with, SND what the initiator receives with.
+    internal static func makeConclusionResponse(
         srtSocketID: UInt32,
         initialPacketSequenceNumber: UInt32,
         synCookie: UInt32,
         peerIpAddress: Data,
+        latency: NegotiatedLatency,
+        maximumTransmissionUnitSize: UInt32 = defaultMss,
         keyMaterialResponse: Data? = nil,
         encryptionField: UInt16 = 0
     ) -> SrtHandshake {
@@ -341,8 +333,8 @@ public extension SrtHandshake {
         let hsrsp = HandshakeExtensionMessage(
             srtVersion: Self.srtLibraryVersion,
             srtFlags: Self.defaultSrtFlags,
-            receiverTsbpdDelay: Self.defaultTsbpdDelay,
-            senderTsbpdDelay: Self.defaultTsbpdDelay
+            receiverTsbpdDelay: latency.receive,
+            senderTsbpdDelay: latency.peer
         )
 
         var extensions: [HandshakeExtensionTypes: Data] = [.handshakeResponse: hsrsp.data]
@@ -355,63 +347,20 @@ public extension SrtHandshake {
             encryptionField: encryptionField,
             extensionField: extensionField(for: extensions),
             initialPacketSequenceNumber: initialPacketSequenceNumber,
-            maximumTransmissionUnitSize: 1500,
-            maximumFlowWindowSize: 8192,
+            maximumTransmissionUnitSize: maximumTransmissionUnitSize,
+            maximumFlowWindowSize: defaultFlowWindow,
             handshakeType: .conclusion,
             srtSocketID: srtSocketID,
             synCookie: 0,
             peerIPAddress: peerIpAddress,
-            extensionType: .none,
-            extensionLength: 0,
-            extensionContents: Data(),
             extensions: extensions
-        )
-    }
-    
-    
-    private static func generateSynCookie(clientIP: String, clientPort: UInt16, serverIP: String, serverPort: UInt16, mss: UInt8 = 5) -> UInt32 {
-
-        let currentTime = UInt32(Date().timeIntervalSince1970) / 64
-        let timestamp = UInt8(currentTime % 32)
-
-        print("timeIntervalSince1970 \(UInt32(Date().timeIntervalSince1970)), currentTime \(currentTime), timestamp \(timestamp)")
-        
-        var concatenatedData = Data()
-        concatenatedData.append(contentsOf: serverIP.split(separator: ".").compactMap { UInt8($0) })
-        concatenatedData.append(contentsOf: withUnsafeBytes(of: serverPort.bigEndian) { Data($0) })
-        concatenatedData.append(contentsOf: clientIP.split(separator: ".").compactMap { UInt8($0) })
-        concatenatedData.append(contentsOf: withUnsafeBytes(of: clientPort.bigEndian) { Data($0) })
-        concatenatedData.append(contentsOf: [timestamp])
-
-        // Generate cryptographic hash (bottom 24 bits)
-        let hash = SHA256.hash(data: concatenatedData)
-        let hash24Bits = hash.prefix(3).reduce(0) { (result, byte) in (result << 8) | UInt32(byte) }
-
-        // Combine t (timestamp), m (MSS), and s (hash) to form the SYN cookie
-        let result = (UInt32(timestamp) << 27) | (UInt32(mss) << 24) | (hash24Bits & 0x00FFFFFF)
-        let binaryString = String(result, radix: 2)
-
-        print("MSS is \(mss)")
-        print("Result (bits): \(binaryString)")
-        
-        return result
-    }
-
-    
-    func makePacket(socketId: UInt32) -> SrtPacket
-    {
-        SrtPacket(
-            field1: ControlTypes.handshake.asField,
-            socketID: socketId,
-            contents: self.data
         )
     }
 
 }
 
 extension SrtHandshake {
-    
-    
+
     /// Rendezvous opener: HSv5, our advertised key size, no extension flags
     /// (not the magic value -- libsrt does not parse a wave that carries it),
     /// and our cookie for the contest.
@@ -422,13 +371,12 @@ extension SrtHandshake {
             encryptionField: encryptionField,
             extensionField: 0,
             initialPacketSequenceNumber: initialPacketSequenceNumber,
-            maximumTransmissionUnitSize: 1500,
-            maximumFlowWindowSize: 8192,
+            maximumTransmissionUnitSize: defaultMss,
+            maximumFlowWindowSize: defaultFlowWindow,
             handshakeType: .waveAHand,
             srtSocketID: srtSocketID,
             synCookie: cookie,
-            peerIPAddress: peerIpAddress,
-            extensionType: .none, extensionLength: 0, extensionContents: Data()
+            peerIPAddress: peerIpAddress
         )
     }
 
@@ -439,13 +387,12 @@ extension SrtHandshake {
             encryptionField: 0,
             extensionField: 0,
             initialPacketSequenceNumber: initialPacketSequenceNumber,
-            maximumTransmissionUnitSize: 1500,
-            maximumFlowWindowSize: 8192,
+            maximumTransmissionUnitSize: defaultMss,
+            maximumFlowWindowSize: defaultFlowWindow,
             handshakeType: .agreement,
             srtSocketID: srtSocketID,
             synCookie: 0,
-            peerIPAddress: peerIpAddress,
-            extensionType: .none, extensionLength: 0, extensionContents: Data()
+            peerIPAddress: peerIpAddress
         )
     }
 
@@ -460,15 +407,12 @@ extension SrtHandshake {
             encryptionField: 0,
             extensionField: 2,
             initialPacketSequenceNumber: initialPacketSequenceNumber,
-            maximumTransmissionUnitSize: 1500,
-            maximumFlowWindowSize: 8192,
+            maximumTransmissionUnitSize: defaultMss,
+            maximumFlowWindowSize: defaultFlowWindow,
             handshakeType: .induction,
             srtSocketID: srtSocketID,
             synCookie: 0,
-            peerIPAddress: serverIpAddress,
-            extensionType: .none,
-            extensionLength: 0,
-            extensionContents: Data()
+            peerIPAddress: serverIpAddress
         )
     }
 
@@ -476,7 +420,7 @@ extension SrtHandshake {
 
 extension SrtHandshake {
     /// SRT version formed as major * 0x10000 + minor * 0x100 + patch
-    public var srtVersion: UInt32? {
+    var srtVersion: UInt32? {
         if let data = extensions[.handshakeRequest], data.count >= 4 {
             return data.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
         } else if let data = extensions[.handshakeResponse], data.count >= 4 {
@@ -486,7 +430,7 @@ extension SrtHandshake {
     }
     
     /// SRT configuration flags
-    public var srtFlags: UInt32? {
+    var srtFlags: UInt32? {
         if let data = extensions[.handshakeRequest], data.count >= 8 {
             return data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
         } else if let data = extensions[.handshakeResponse], data.count >= 8 {
@@ -496,7 +440,7 @@ extension SrtHandshake {
     }
     
     /// Receiver's TSBPD delay in milliseconds
-    public var receiverTsbpdDelay: UInt16? {
+    var receiverTsbpdDelay: UInt16? {
         if let data = extensions[.handshakeRequest], data.count >= 10 {
             return data.subdata(in: 8..<10).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian
         } else if let data = extensions[.handshakeResponse], data.count >= 10 {
@@ -506,7 +450,7 @@ extension SrtHandshake {
     }
     
     /// Sender's TSBPD delay in milliseconds
-    public var senderTsbpdDelay: UInt16? {
+    var senderTsbpdDelay: UInt16? {
         if let data = extensions[.handshakeRequest], data.count >= 12 {
             return data.subdata(in: 10..<12).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian
         } else if let data = extensions[.handshakeResponse], data.count >= 12 {
@@ -516,7 +460,7 @@ extension SrtHandshake {
     }
     
     /// Version of the key material request
-    public var keyMaterialVersion: UInt32? {
+    var keyMaterialVersion: UInt32? {
         if let data = extensions[.keyMaterialRequest], data.count >= 4 {
             return data.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
         }
@@ -524,7 +468,7 @@ extension SrtHandshake {
     }
     
     /// Encryption type of the key material request
-    public var keyMaterialEncryptionType: UInt32? {
+    var keyMaterialEncryptionType: UInt32? {
         if let data = extensions[.keyMaterialRequest], data.count >= 8 {
             return data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
         }
@@ -532,7 +476,7 @@ extension SrtHandshake {
     }
     
     /// Length of the key in the key material request
-    public var keyMaterialKeyLength: UInt16? {
+    var keyMaterialKeyLength: UInt16? {
         if let data = extensions[.keyMaterialRequest], data.count >= 10 {
             return data.subdata(in: 8..<10).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian
         }
@@ -540,7 +484,7 @@ extension SrtHandshake {
     }
     
     /// Type of key wrap in the key material request
-    public var keyMaterialWrapType: UInt16? {
+    var keyMaterialWrapType: UInt16? {
         if let data = extensions[.keyMaterialRequest], data.count >= 12 {
             return data.subdata(in: 10..<12).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian
         }
@@ -548,7 +492,7 @@ extension SrtHandshake {
     }
     
     /// Encrypted key in the key material request
-    public var keyMaterialEncryptedKey: Data? {
+    var keyMaterialEncryptedKey: Data? {
         if let data = extensions[.keyMaterialRequest], data.count > 12 {
             return data.subdata(in: 12..<data.count)
         }
@@ -581,27 +525,34 @@ extension SrtHandshake {
         let reversed = wordReversed(raw)
         if reversed.count > 3, reversed[0] == KeyMaterialFrame.version << 4 | KeyMaterialFrame.packetType,
            reversed[1] == 0x20, reversed[2] == 0x29 {
-            print("Handshake: key material arrived word-reversed; accepting")
             return reversed
         }
         return raw
     }
 
-    public var keyMaterialRequest: Data? {
+    var keyMaterialRequest: Data? {
         extensions[.keyMaterialRequest].flatMap(Self.keyMaterial)
     }
 
-    public var keyMaterialResponse: Data? {
+    var keyMaterialResponse: Data? {
         extensions[.keyMaterialResponse].flatMap(Self.keyMaterial)
     }
 
     /// StreamID is used to identify a path. libsrt stores it as 32-bit words with
     /// the bytes reversed inside each word, zero padded to a word boundary, so the
     /// reversal has to be undone before the bytes read as text.
-    public var streamId: String? {
-        guard let encoded = extensions[.streamId], !encoded.isEmpty else {
-            return nil
-        }
+    var streamId: String? {
+        extensions[.streamId].flatMap(Self.wordReversedText)
+    }
+
+    /// The congestion controller the peer asks for, stored the same way as
+    /// the stream ID: "live", or "file" for file transfer.
+    var congestionControl: String? {
+        extensions[.congestionControl].flatMap(Self.wordReversedText)
+    }
+
+    private static func wordReversedText(_ encoded: Data) -> String? {
+        guard !encoded.isEmpty else { return nil }
 
         var bytes = Data(capacity: encoded.count)
         for start in stride(from: 0, to: encoded.count - (encoded.count % 4), by: 4) {
@@ -615,25 +566,9 @@ extension SrtHandshake {
 
         return String(data: bytes, encoding: .utf8)
     }
-    
-    /// Type of congestion control
-    public var congestionControlType: UInt32? {
-        if let data = extensions[.congestionControl], data.count >= 4 {
-            return data.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
-        }
-        return nil
-    }
-    
-    /// Information for congestion control
-    public var congestionControlInfo: Data? {
-        if let data = extensions[.congestionControl], data.count > 4 {
-            return data.subdata(in: 4..<data.count)
-        }
-        return nil
-    }
-    
+
     /// Type of filter control
-    public var filterControlType: UInt32? {
+    var filterControlType: UInt32? {
         if let data = extensions[.filterControl], data.count >= 4 {
             return data.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
         }
@@ -641,7 +576,7 @@ extension SrtHandshake {
     }
     
     /// Information for filter control
-    public var filterControlInfo: Data? {
+    var filterControlInfo: Data? {
         if let data = extensions[.filterControl], data.count > 4 {
             return data.subdata(in: 4..<data.count)
         }
@@ -649,7 +584,7 @@ extension SrtHandshake {
     }
     
     /// Group ID
-    public var groupId: UInt32? {
+    var groupId: UInt32? {
         if let data = extensions[.groupControl], data.count >= 4 {
             return data.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
         }
@@ -657,11 +592,95 @@ extension SrtHandshake {
     }
     
     /// Flags for group control
-    public var groupFlags: UInt32? {
+    var groupFlags: UInt32? {
         if let data = extensions[.groupControl], data.count >= 8 {
             return data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
         }
         return nil
     }
     
+}
+
+extension SrtHandshake {
+
+    /// Why the peer refused, when this handshake is a refusal.
+    var rejectReason: SrtRejectReason? {
+        if case .rejection(let reason) = handshakeType { return reason }
+        return nil
+    }
+
+    /// A refusal: the 48 bytes of a handshake with no extensions, its type
+    /// 1000 plus the reason, as libsrt answers a caller it will not take.
+    static func makeRejection(reason: SrtRejectReason, srtSocketID: UInt32, synCookie: UInt32, peerIpAddress: Data) -> SrtHandshake {
+        SrtHandshake(
+            hsVersion: .version5,
+            encryptionField: 0,
+            extensionField: 0,
+            initialPacketSequenceNumber: 0,
+            maximumTransmissionUnitSize: defaultMss,
+            maximumFlowWindowSize: defaultFlowWindow,
+            handshakeType: .rejection(reason),
+            srtSocketID: srtSocketID,
+            synCookie: synCookie,
+            peerIPAddress: peerIpAddress
+        )
+    }
+}
+
+extension SrtHandshake {
+
+    /// The oldest peer libsrt 1.5.7 takes: 1.3.0, the first with version 5 handshakes.
+    static let minimumPeerVersion: UInt32 = 0x010300
+
+    /// What libsrt would refuse this peer for, or nil to accept it
+    /// (processSrtMsg_HSREQ, interpretSrtHandshake). `block` is the one that
+    /// must be there: HSREQ from an initiator, HSRSP from a responder. Then a
+    /// version before 1.3.0, stream mode, a congestion controller other than
+    /// live, and a packet filter or group, which this library does not do.
+    func refusal(expecting block: HandshakeExtensionTypes) -> SrtRejectReason? {
+        guard let message = extensions[block], message.count >= 12 else { return .rogue }
+        guard let version = srtVersion, version >= Self.minimumPeerVersion else { return .rogue }
+        if SrtHandshakeFlags(rawValue: srtFlags ?? 0).contains(.stream) { return .messageApi }
+        if extensions[.congestionControl] != nil, congestionControl != "live" { return .congestion }
+        if extensions[.filterControl] != nil { return .filter }
+        if extensions[.groupControl] != nil { return .group }
+        return nil
+    }
+}
+
+/// Latency both ways, as libsrt settles it in the handshake: what we receive
+/// with, and what the peer receives with.
+struct NegotiatedLatency: Equatable {
+    var receive: UInt16
+    var peer: UInt16
+
+    /// SRTO_LATENCY's default.
+    static let defaultMilliseconds: UInt16 = 120
+
+    /// Before a handshake has said otherwise: our own latency both ways.
+    init(own: UInt16) {
+        receive = own
+        peer = own
+    }
+
+    init(receive: UInt16, peer: UInt16) {
+        self.receive = receive
+        self.peer = peer
+    }
+
+    /// The responder's side, libsrt's processSrtMsg_HSREQ: each direction
+    /// takes the larger of our latency and what the initiator declared for
+    /// it. Its SND is what it sends with, so what we receive with; its RCV is
+    /// what it receives with.
+    static func responding(own: UInt16, to request: SrtHandshake) -> NegotiatedLatency {
+        NegotiatedLatency(receive: max(own, request.senderTsbpdDelay ?? 0),
+                          peer: max(own, request.receiverTsbpdDelay ?? 0))
+    }
+
+    /// The initiator's side, processSrtMsg_HSRSP: the responder's answer
+    /// stands. Its RCV is what it receives with; its SND is what we do.
+    static func initiating(own: UInt16, from response: SrtHandshake) -> NegotiatedLatency {
+        NegotiatedLatency(receive: response.senderTsbpdDelay ?? own,
+                          peer: response.receiverTsbpdDelay ?? own)
+    }
 }

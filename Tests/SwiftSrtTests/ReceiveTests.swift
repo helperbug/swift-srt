@@ -161,6 +161,113 @@ final class ReceiveBufferTests: XCTestCase {
         XCTAssertEqual(buffer.drain(now: 0).map(\.packetSequenceNumber), [6])
     }
 
+    /// A DROPREQ reaching past the newest packet seen moves that mark, so the
+    /// packet after the range is not taken for a fresh gap.
+    func testDropRequestPastHighestThenNextPacket() {
+        var buffer = ReceiveBuffer(initialSequence: 1, latencyMicroseconds: 0)
+        _ = buffer.insert(packet(1), arrival: 0)
+        _ = buffer.drain(now: 0)
+
+        buffer.drop(from: 2, to: 5)
+        XCTAssertEqual(buffer.deliveryPoint, 6)
+        XCTAssertEqual(buffer.highest, 5)
+
+        XCTAssertEqual(buffer.insert(packet(6), arrival: 0), .stored)
+        XCTAssertTrue(buffer.lossList.isEmpty, "2 to 5 were given up on, not lost again")
+        XCTAssertEqual(buffer.statistics.lost, 0)
+        XCTAssertEqual(buffer.drain(now: 0).map(\.packetSequenceNumber), [6])
+    }
+
+    func testDropRequestBeforeAnyPacket() {
+        var buffer = ReceiveBuffer(initialSequence: 1, latencyMicroseconds: 0)
+        buffer.drop(from: 1, to: 3)
+        XCTAssertEqual(buffer.deliveryPoint, 4)
+        XCTAssertEqual(buffer.statistics.dropped, 3)
+
+        XCTAssertEqual(buffer.insert(packet(3), arrival: 0), .belated)
+        XCTAssertEqual(buffer.insert(packet(4), arrival: 0), .stored)
+        XCTAssertTrue(buffer.lossList.isEmpty)
+        XCTAssertEqual(buffer.drain(now: 0).map(\.packetSequenceNumber), [4])
+    }
+
+    /// Packets already held inside a DROPREQ stay and are delivered; the walk
+    /// stops at the first one, and the holes behind it are no longer asked for.
+    func testDropRequestOverAHeldPacket() {
+        var buffer = ReceiveBuffer(initialSequence: 1, latencyMicroseconds: 0)
+        _ = buffer.insert(packet(1), arrival: 0)
+        _ = buffer.drain(now: 0)
+        _ = buffer.insert(packet(4), arrival: 0)
+        _ = buffer.insert(packet(7), arrival: 0)
+        XCTAssertEqual(buffer.lossList.map { [$0.first, $0.last] }, [[2, 3], [5, 6]])
+
+        buffer.drop(from: 2, to: 6)
+
+        XCTAssertEqual(buffer.deliveryPoint, 4, "stops at the packet it holds")
+        XCTAssertTrue(buffer.lossList.isEmpty, "nothing in the range is asked for again")
+        XCTAssertEqual(buffer.drain(now: 0).map(\.packetSequenceNumber), [4])
+        XCTAssertEqual(buffer.dropExpired(now: 0), 2, "the holes behind it go when 7 is due")
+        XCTAssertEqual(buffer.drain(now: 0).map(\.packetSequenceNumber), [7])
+    }
+
+    func testDropRequestsOneAtATimeOverAHeldPacket() {
+        var buffer = ReceiveBuffer(initialSequence: 1, latencyMicroseconds: 0)
+        _ = buffer.insert(packet(1), arrival: 0)
+        _ = buffer.drain(now: 0)
+        _ = buffer.insert(packet(4), arrival: 0)
+        _ = buffer.insert(packet(7), arrival: 0)
+
+        for sequence in UInt32(2)...6 {
+            buffer.drop(from: sequence, to: sequence)
+        }
+
+        XCTAssertTrue(buffer.lossList.isEmpty)
+        XCTAssertEqual(buffer.drain(now: 0).map(\.packetSequenceNumber), [4])
+        XCTAssertEqual(buffer.dropExpired(now: 0), 2)
+        XCTAssertEqual(buffer.drain(now: 0).map(\.packetSequenceNumber), [7])
+    }
+
+    func testDropRequestCutsALossRange() {
+        var buffer = ReceiveBuffer(initialSequence: 1, latencyMicroseconds: 0)
+        _ = buffer.insert(packet(1), arrival: 0)
+        _ = buffer.drain(now: 0)
+        _ = buffer.insert(packet(10), arrival: 0)
+
+        buffer.drop(from: 4, to: 6)
+
+        XCTAssertEqual(buffer.lossList.map { [$0.first, $0.last] }, [[2, 3], [7, 9]])
+        XCTAssertEqual(buffer.deliveryPoint, 2, "the range did not start at the delivery point")
+    }
+
+    func testDropRequestAcrossSequenceWrap() {
+        let top = SrtSequence.maximum
+        var buffer = ReceiveBuffer(initialSequence: top - 1, latencyMicroseconds: 0)
+        _ = buffer.insert(packet(top - 1), arrival: 0)
+        _ = buffer.drain(now: 0)
+        _ = buffer.insert(packet(2), arrival: 0)
+        XCTAssertEqual(buffer.lossList.map { [$0.first, $0.last] }, [[top, 1]])
+
+        buffer.drop(from: top, to: 1)
+
+        XCTAssertTrue(buffer.lossList.isEmpty)
+        XCTAssertEqual(buffer.deliveryPoint, 2)
+        XCTAssertEqual(buffer.drain(now: 0).map(\.packetSequenceNumber), [2])
+        XCTAssertEqual(buffer.statistics.dropped, 3)
+    }
+
+    /// As libsrt's dropMessage: a range starting beyond what the buffer can
+    /// hold is ignored, and one running past it is cut at its end.
+    func testDropRequestIsBoundedByCapacity() {
+        var buffer = ReceiveBuffer(initialSequence: 1, capacity: 16, latencyMicroseconds: 0)
+
+        buffer.drop(from: 20, to: 30)
+        XCTAssertEqual(buffer.deliveryPoint, 1, "starts beyond the buffer")
+        XCTAssertEqual(buffer.statistics.dropped, 0)
+
+        buffer.drop(from: 1, to: 1_000_000)
+        XCTAssertEqual(buffer.deliveryPoint, 17, "cut at the sixteen the buffer holds")
+        XCTAssertEqual(buffer.statistics.dropped, 16)
+    }
+
     func testWrapAroundSequence() {
         var buffer = ReceiveBuffer(initialSequence: SrtSequence.maximum - 1, latencyMicroseconds: 0)
         _ = buffer.insert(packet(SrtSequence.maximum - 1), arrival: 0)
@@ -180,35 +287,67 @@ final class DriftTests: XCTestCase {
                         timestamp: timestamp, destinationSocketID: 1, payload: Data([1]), authenticationTag: Data())
     }
 
-    /// The peer's clock runs 1% fast: after 1000 packets the arrival base
-    /// shifts by the average error and the next delivery time reflects it.
-    func testDriftFoldsIntoArrivalBase() {
-        var buffer = ReceiveBuffer(initialSequence: 0, latencyMicroseconds: 100_000)
+    /// One data packet anchors the timeline at our 1 s, peer 0.
+    private func anchored(latency: UInt32 = 100_000) -> ReceiveBuffer {
+        var buffer = ReceiveBuffer(initialSequence: 0, latencyMicroseconds: latency)
+        _ = buffer.insert(packet(0, timestamp: 0), arrival: 1_000_000)
+        return buffer
+    }
 
-        for i in 0..<1001 {
-            let peerTime = UInt32(i) * 10_000                 // peer says 10ms apart
-            let arrival = 1_000_000 + UInt32(i) * 10_100      // they actually land 10.1ms apart
-            _ = buffer.insert(packet(UInt32(i), timestamp: peerTime), arrival: arrival)
+    /// ACKACKs the peer stamps 10 ms apart land 10.1 ms apart, the round trip
+    /// steady: after 1000 samples the arrival base moves by the average
+    /// error, and the next delivery time with it.
+    func testDriftFoldsIntoArrivalBase() {
+        var buffer = anchored()
+
+        for i in 1...1000 {
+            buffer.addDriftSample(peerTimestamp: UInt32(i) * 10_000,
+                                  arrival: 1_000_000 + UInt32(i) * 10_100,
+                                  rttMicroseconds: 20_000)
         }
 
         XCTAssertEqual(buffer.driftCorrections, 1)
-        // Average error over 1000 samples of i*100µs is ~50ms.
-        XCTAssertEqual(Double(buffer.driftMicroseconds), 50_000, accuracy: 200)
+        /// The average of i * 100 µs over 1 to 1000 is 50.05 ms.
+        XCTAssertEqual(Double(buffer.driftMicroseconds), 50_050, accuracy: 1)
 
         let due = buffer.deliveryTime(of: packet(1001, timestamp: 1001 * 10_000))!
         let uncorrected: UInt32 = 1_000_000 + 1001 * 10_000 + 100_000
         XCTAssertEqual(Int(due) - Int(uncorrected), Int(buffer.driftMicroseconds), "delivery time moved by the drift")
     }
 
-    func testRetransmissionsDoNotCountAsDrift() {
+    /// libsrt samples drift from ACKACKs only; data packets, however their
+    /// arrival wobbles, move nothing.
+    func testDataPacketsDoNotSampleDrift() {
         var buffer = ReceiveBuffer(initialSequence: 0, latencyMicroseconds: 0)
-        _ = buffer.insert(packet(0, timestamp: 0), arrival: 0)
-        for i in 1..<1500 {
-            let late = DataPacketFrame(packetSequenceNumber: UInt32(i), packetPosition: 0b11, orderFlag: false,
-                                       encryptionFlags: 0, retransmittedFlag: true, messageNumber: UInt32(i),
-                                       timestamp: UInt32(i) * 1000, destinationSocketID: 1, payload: Data([1]), authenticationTag: Data())
-            _ = buffer.insert(late, arrival: UInt32(i) * 1000 + 500_000)
+        for i in 0..<1500 {
+            let wobble = UInt32(i % 7) * 3_000
+            _ = buffer.insert(packet(UInt32(i), timestamp: UInt32(i) * 1_000), arrival: UInt32(i) * 1_000 + wobble)
         }
-        XCTAssertEqual(buffer.driftCorrections, 0, "retransmissions arrive late by definition; they must not skew the clock")
+        XCTAssertEqual(buffer.driftCorrections, 0)
+    }
+
+    /// The path gets 40 ms longer each way: arrivals are 40 ms late and the
+    /// round trip is 80 ms longer. That is the network, not the clocks, and
+    /// libsrt's half-RTT correction takes it out.
+    func testSymmetricDelayRiseIsNotDrift() {
+        var buffer = anchored()
+
+        buffer.addDriftSample(peerTimestamp: 10_000, arrival: 1_010_000, rttMicroseconds: 20_000)
+        for i in 2...1000 {
+            buffer.addDriftSample(peerTimestamp: UInt32(i) * 10_000,
+                                  arrival: 1_000_000 + UInt32(i) * 10_000 + 40_000,
+                                  rttMicroseconds: 100_000)
+        }
+
+        XCTAssertEqual(buffer.driftCorrections, 1)
+        XCTAssertEqual(buffer.driftMicroseconds, 0)
+    }
+
+    func testDriftNeedsAnAnchoredTimeline() {
+        var buffer = ReceiveBuffer(initialSequence: 0, latencyMicroseconds: 0)
+        for i in 1...1000 {
+            buffer.addDriftSample(peerTimestamp: UInt32(i), arrival: UInt32(i) * 2, rttMicroseconds: 1_000)
+        }
+        XCTAssertEqual(buffer.driftCorrections, 0)
     }
 }

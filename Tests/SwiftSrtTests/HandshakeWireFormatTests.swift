@@ -1,4 +1,5 @@
 import XCTest
+import Network
 @testable import SwiftSrt
 
 /// Pins the on-the-wire handshake format against draft-sharabayko-mops-srt-01.
@@ -38,10 +39,7 @@ final class HandshakeWireFormatTests: XCTestCase {
     func testPacketHeaderDecodesControlFlag() throws {
         let packet = SrtPacket(field1: ControlTypes.keepAlive.asField, socketID: 9, contents: Data())
 
-        packet.data.withUnsafeBytes { raw in
-            let header = SrtPacketHeader(raw)
-            XCTAssertTrue(header.isControl, "A packet with the MSB set is a control packet")
-        }
+        XCTAssertFalse(packet.isData, "A packet with the MSB set is a control packet")
     }
 
     // MARK: Handshake serialisation
@@ -186,10 +184,7 @@ final class HandshakeWireFormatTests: XCTestCase {
                 handshakeType: .conclusion,
                 srtSocketID: 0xAABBCCDD,
                 synCookie: 0x12345678,
-                peerIPAddress: "10.0.0.1".ipStringToData!,
-                extensionType: .none,
-                extensionLength: 0,
-                extensionContents: Data()
+                peerIPAddress: "10.0.0.1".ipStringToData!
             )
 
             XCTAssertTrue(
@@ -205,10 +200,41 @@ final class HandshakeWireFormatTests: XCTestCase {
             srtSocketID: 0x11223344,
             initialPacketSequenceNumber: 1,
             synCookie: 0x12345678,
-            peerIpAddress: "10.0.0.1".ipStringToData!
+            peerIpAddress: "10.0.0.1".ipStringToData!, latency: NegotiatedLatency(own: 120)
         )
 
         XCTAssertTrue(response.isConclusionResponse)
         XCTAssertFalse(response.isConclusionRequest(synCookie: 0x12345678))
+    }
+
+    // MARK: The peer address field
+
+    /// Sixteen bytes, each 32-bit word reversed, as libsrt writes the
+    /// address: CIPAddress::ntop, then the network-order conversion.
+    func testPeerAddressField() {
+        XCTAssertEqual(Array(NWEndpoint.Host("10.0.0.1").handshakeAddress), [0x01, 0x00, 0x00, 0x0a] + Array(repeating: 0, count: 12))
+        XCTAssertEqual(Array(NWEndpoint.Host("2001:db8::1").handshakeAddress),
+                       [0xb8, 0x0d, 0x01, 0x20,  0, 0, 0, 0,  0, 0, 0, 0,  0x01, 0x00, 0x00, 0x00])
+        XCTAssertEqual(NWEndpoint.Host("10.0.0.1").handshakeAddress, "10.0.0.1".ipStringToData, "the same as the IPv4 helper the tests use")
+    }
+
+    /// An IPv4 peer that arrives on an IPv6 socket is described as IPv4;
+    /// ::1 and the old IPv4-compatible form are left alone.
+    func testMappedAddressesAreUnmapped() {
+        XCTAssertEqual(NWEndpoint.Host("::ffff:127.0.0.1").unmapped, NWEndpoint.Host("127.0.0.1"))
+        XCTAssertEqual(NWEndpoint.Host("::1").unmapped, NWEndpoint.Host("::1"))
+        XCTAssertEqual(NWEndpoint.Host("::7f00:1").unmapped, NWEndpoint.Host("::7f00:1"))
+        XCTAssertEqual(NWEndpoint.Host(userText: "[::1]"), NWEndpoint.Host("::1"), "brackets, as in a URL")
+    }
+
+    /// The cookie of an IPv6 flow is stable, and differs with the port.
+    func testIPv6CookieIsStableAndDiffersByPort() {
+        func flow(_ port: NWEndpoint.Port) -> UdpHeader {
+            UdpHeader(local: .hostPort(host: "::1", port: 9000), remote: .hostPort(host: "::1", port: port))
+        }
+        XCTAssertEqual(flow(50000).cookie, flow(50000).cookie)
+        XCTAssertNotEqual(flow(50000).cookie, flow(50001).cookie)
+        XCTAssertNotEqual(flow(50000).cookie, UdpHeader(local: .hostPort(host: "127.0.0.1", port: 9000),
+                                                        remote: .hostPort(host: "127.0.0.1", port: 50000)).cookie)
     }
 }

@@ -27,80 +27,82 @@ import Foundation
 /// ![Acknowledgement](acknowledgement-frame)
 ///
 
-public struct AcknowledgementFrame: ByteFrame {
+struct AcknowledgementFrame: ByteFrame {
 
-    public let data: Data
+    let data: Data
 
     /// The packet type value of an ACK control packet is "1".
-    public var isControl: Bool {
+    var isControl: Bool {
         return (data[0] & 0b10000000) != 0
     }
 
     /// The control type value of an ACK control packet is "2".
-    public var controlType: ControlTypes {
+    var controlType: ControlTypes {
         let rawValue = UInt16(data.prefix(2).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian) & 0x7FFF
         
         return ControlTypes(rawValue: rawValue) ?? .none
     }
 
     /// Future
-    public var reserved: UInt16 {
+    var reserved: UInt16 {
         return data.subdata(in: 2..<4).withUnsafeBytes { $0.load(as: UInt16.self) }.bigEndian
     }
 
     /// This field contains the sequential number of the full acknowledgment packet starting from 1, except in the case of Light ACKs and Small ACKs, where this value is 0 (see below).
-    public var acknowledgementNumber: UInt32 {
+    var acknowledgementNumber: UInt32 {
         return data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
-    public var timestamp: UInt32 {
+    var timestamp: UInt32 {
         return data.subdata(in: 8..<12).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
-    public var destinationSocketID: UInt32 {
+    var destinationSocketID: UInt32 {
         return data.subdata(in: 12..<16).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// This field contains the sequence number of the last data packet being acknowledged plus one. In other words, if it the sequence number of the first unacknowledged packet.
-    public var lastAcknowledgedPacketSequenceNumber: UInt32 {
+    var lastAcknowledgedPacketSequenceNumber: UInt32 {
         return data.subdata(in: 16..<20).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// RTT value, in microseconds, estimated by the receiver based on the previous ACK/ACKACK packet pair exchange.
-    public var rtt: UInt32 {
+    var rtt: UInt32 {
         return data.subdata(in: 20..<24).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// The variance of the RTT estimate, in microseconds.
-    public var rttVariance: UInt32 {
+    var rttVariance: UInt32 {
         return data.subdata(in: 24..<28).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// Available size of the receiver's buffer, in packets.
-    public var availableBufferSize: UInt32 {
+    var availableBufferSize: UInt32 {
         return data.subdata(in: 28..<32).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// The rate at which packets are being received, in packets per second.
-    public var packetsReceivingRate: UInt32 {
+    var packetsReceivingRate: UInt32 {
         return data.subdata(in: 32..<36).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// Estimated bandwidth of the link, in packets per second.
-    public var estimatedLinkCapacity: UInt32 {
+    var estimatedLinkCapacity: UInt32 {
         return data.subdata(in: 36..<40).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// Estimated receiving rate, in bytes per second.
-    public var receivingRate: UInt32 {
+    var receivingRate: UInt32 {
         return data.subdata(in: 40..<44).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
     }
 
     /// Constructor used by the receive network path
-    public init?(_ bytes: Data) {
+    init?(_ bytes: Data) {
         guard bytes.count >= 44 else { return nil }
         
-        self.data = bytes
+        /// A slice keeps the indices of the buffer it was cut from, and the
+        /// fields are read at offsets counted from zero. The copy starts there.
+        self.data = Data(bytes)
 
         /// Packet sequence numbers occupy 31 bits; a value with the top bit set is
         /// forged or malformed and must not reach send-buffer bookkeeping.
@@ -113,7 +115,7 @@ public struct AcknowledgementFrame: ByteFrame {
     static let maximumSequenceNumber: UInt32 = 0x7FFFFFFF
 
     /// Constructor used when sending over the network
-    public init(
+    init(
         isControl: Bool,
         controlType: ControlTypes,
         reserved: UInt16,
@@ -145,15 +147,6 @@ public struct AcknowledgementFrame: ByteFrame {
         data.append(contentsOf: withUnsafeBytes(of: receivingRate.bigEndian, Array.init))
 
         self.data = data
-    }
-    
-    public func makePacket(socketId: UInt32) -> SrtPacket
-    {
-        SrtPacket(
-            field1: ControlTypes.acknowledgement.asField,
-            socketID: socketId,
-            contents: self.data
-        )
     }
 
 }

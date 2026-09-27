@@ -21,18 +21,17 @@ struct SrtCallerInductionRequestingState: SrtCallerState {
 
     func handleHandshake(_ context: SrtCallerContext, handshake: SrtHandshake) {
         
-        guard handshake.isInductionResponse else {
-
-            print("Caller: not an induction response (type \(handshake.handshakeType), v\(handshake.hsVersion.rawValue), ext 0x\(String(handshake.extensionField, radix: 16)), cookie \(handshake.synCookie)); giving up")
-            context.set(newState: .shutdown)
+        if let reason = handshake.rejectReason {
+            context.fail(reason)
             return
-
         }
+        /// Anything else well formed is a stray or a duplicate: drop it and
+        /// keep waiting. Only a refusal ends the attempt.
+        guard handshake.isInductionResponse else { return }
 
         guard handshake.hasUsableTransmissionParameters else {
 
-            print("Rejecting induction response with unusable transmission parameters")
-            context.set(newState: .shutdown)
+            context.fail(.rogue)
             return
 
         }
@@ -40,6 +39,8 @@ struct SrtCallerInductionRequestingState: SrtCallerState {
         /// Carry the cookie and the listener's socket ID into the conclusion phase.
         context.synCookie = handshake.synCookie
         context.peerSocketID = handshake.srtSocketID
+        /// A listener with a key length configured says so here; 0 says nothing.
+        context.advertisedKeyLength = SrtKeyLength(encryptionField: handshake.encryptionField)
 
         let state = context.set(newState: .inducted)
         state.auto(context)
