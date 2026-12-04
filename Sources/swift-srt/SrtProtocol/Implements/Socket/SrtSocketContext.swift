@@ -62,6 +62,10 @@ final class SrtSocketContext {
 
     // -- send state --
     private var sendBuffer: SendBuffer?
+    private var peerWindowKnown = false
+    var maximumBandwidth: Int?
+    private var pacer: PacketPacer?
+    var hasPendingOutput: Bool { (pacer?.count ?? 0) > 0 }
     private var lastSent: UInt32 = 0
 
     /// The round trip as the peer reports it in each full ACK, which is what
@@ -137,6 +141,7 @@ final class SrtSocketContext {
     /// `now` is the connection clock's reading at that moment; every timer
     /// starts from it.
     func activate(now: UInt32) {
+        if let maximumBandwidth { pacer = PacketPacer(bytesPerSecond: maximumBandwidth, now: now) }
         let latency = UInt32(receiveLatencyMilliseconds) * 1_000
         buffer = ReceiveBuffer(initialSequence: initialPacketSequenceNumber, latencyMicroseconds: latency)
         sendBuffer = SendBuffer(initialSequence: ownInitialSequenceNumber)
@@ -176,9 +181,35 @@ final class SrtSocketContext {
         /// control packet, and where it packs a data packet. A receiver
         /// that is acknowledging has then said something, and owes the
         /// peer no keep-alive on top of it.
-        func emit(_ packet: SrtPacket, _ body: Data) {
-            send(packet, body)
+        func output(_ packet: SrtPacket, _ body: Data) {
+            var wire = packet
+            var payload = body
+            if packet.isData, packet.field2 & 0x0400_0000 == 0 {
+                if let encryption {
+                    // Key rotation follows physical sends, not admission to a
+                    // paced backlog. Announcements cannot overtake unsent data.
+                    encryption.manageKeys()
+                    sendKeyMaterial(now: now, send: send)
+                    guard let sealed = encryption.encrypt(body, sequence: packet.field1) else { return }
+                    payload = sealed
+                    wire = SrtPacket(isData: true, field1: packet.field1,
+                                     field2: packet.field2 | (UInt32(encryption.activeKey.rawValue) << 27),
+                                     timestamp: packet.timestamp, socketID: peerSocketId, contents: Data())
+                    statistics.encryptedPackets += 1
+                    statistics.keyRefreshes = encryption.refreshes
+                }
+                sendBuffer?.didTransmit(DataPacketFrame(Data(wire.data.prefix(16)) + payload)!)
+            }
+            send(wire, payload)
             lastSent = now
+        }
+
+        func emit(_ packet: SrtPacket, _ body: Data) {
+            if packet.isData, pacer != nil {
+                pacer!.enqueue(packet, body: body)
+            } else {
+                output(packet, body)
+            }
         }
 
         switch event {
@@ -201,6 +232,15 @@ final class SrtSocketContext {
         }
 
         checkTimers(now: now, header: header, send: emit, deliver: deliver)
+        if pacer != nil {
+            pacer!.drain(now: now, lifetime: max(1_000, UInt32(peerLatencyMilliseconds) * 1_000)) { packet, body in
+                output(packet, body)
+            }
+            statistics.pacedPacketsSent = pacer!.sent
+            statistics.pacingExpired = pacer!.expired
+            statistics.pacingRejected = pacer!.rejected
+            statistics.pacingQueued = pacer!.count
+        }
     }
 
     // MARK: Sending data
@@ -214,15 +254,10 @@ final class SrtSocketContext {
 
         guard sendBuffer != nil, !payload.isEmpty else { return }
 
-        /// The peer's last ACK said how much room it has. Past that, a new
-        /// packet would only be dropped at the far end; drop it here instead
-        /// and count it, so the pressure is visible.
-        if statistics.peerAvailableBuffer > 0, sendBuffer!.count >= Int(statistics.peerAvailableBuffer) {
-            statistics.flowWindowDrops += 1
-            return
-        }
-        /// Our own buffer bounds memory the same way.
-        if sendBuffer!.isFull {
+        // Reserve the entire message before allocating or emitting its first packet.
+        let needed = payload.count / payloadSize + (payload.count % payloadSize == 0 ? 0 : 1)
+        let peerFree = peerWindowKnown ? max(0, Int(statistics.peerAvailableBuffer) - sendBuffer!.count) : Int.max
+        guard needed <= sendBuffer!.availableCapacity, needed <= peerFree else {
             statistics.flowWindowDrops += 1
             return
         }
@@ -242,35 +277,22 @@ final class SrtSocketContext {
             if index == 0 { message = allocated.message }
             let position: UInt8 = chunks.count == 1 ? 0b11 : (index == 0 ? 0b10 : (index == chunks.count - 1 ? 0b01 : 0b00))
 
-            var body = chunk
-            var keyFlags: UInt8 = 0
-            if let encryption {
-                /// The refresh schedule runs on the packet count; whatever it
-                /// decides to announce goes out ahead of the packet it applies to.
-                encryption.manageKeys()
-                sendKeyMaterial(now: now, send: send)
-                guard let sealed = encryption.encrypt(chunk, sequence: sequence) else { continue }
-                body = sealed
-                keyFlags = encryption.activeKey.rawValue
-                statistics.encryptedPackets += 1
-                statistics.keyRefreshes = encryption.refreshes
-            }
 
             let packet = DataPacketFrame(
                 packetSequenceNumber: sequence,
                 packetPosition: position,
                 orderFlag: false,
-                encryptionFlags: keyFlags,
+                encryptionFlags: 0,
                 retransmittedFlag: false,
                 messageNumber: message,
                 timestamp: now,
                 destinationSocketID: peerSocketId,
-                payload: body,
+                payload: chunk,
                 authenticationTag: Data()
             )
 
-            send(SrtPacket(data: packet.data.prefix(16)), body)
-            sendBuffer!.store(packet, sent: now)
+            sendBuffer!.store(packet, sent: now, transmitted: false)
+            send(SrtPacket(data: packet.data.prefix(16)), chunk)
             bytes += chunk.count
         }
 
@@ -297,7 +319,22 @@ final class SrtSocketContext {
 
         guard buffer != nil, let dataPacket = DataPacketFrame(packet.data) else { return }
 
-        let result = buffer!.insert(dataPacket, arrival: now)
+        let result = buffer!.insert(dataPacket, arrival: now) { packet in
+            if packet.encryptionFlags != 0 {
+                guard let encryption, let flags = KeyMaterialFrame.KeyFlags(rawValue: packet.encryptionFlags),
+                      let plain = encryption.decrypt(packet.payload, sequence: packet.packetSequenceNumber, keyFlags: flags) else {
+                    statistics.undecryptablePackets += 1
+                    return nil
+                }
+                statistics.decryptedPackets += 1
+                return plain
+            }
+            guard encryption == nil else {
+                statistics.undecryptablePackets += 1
+                return nil
+            }
+            return packet.payload
+        }
 
         /// A packet beyond the whole buffer while it holds nothing: the peer
         /// has jumped so far ahead that nothing between can ever arrive.
@@ -325,7 +362,7 @@ final class SrtSocketContext {
         guard result == .stored else { return }
 
         rateWindowPackets += 1
-        rateWindowBytes += dataPacket.payload.count
+        rateWindowBytes += dataPacket.data.count - 16
 
         /// Loss is reported the moment it is noticed; the periodic NAK on the
         /// tick covers anything still missing after that.
@@ -555,6 +592,7 @@ final class SrtSocketContext {
         if let full = AcknowledgementFrame(packet.data) {
             statistics.peerRttMicroseconds = full.rtt
             statistics.peerAvailableBuffer = full.availableBufferSize
+            peerWindowKnown = true
             if full.rtt > 0, full.rtt <= RttEstimator.maximumSample {
                 senderRtt = full.rtt
                 senderRttVariance = min(full.rttVariance, RttEstimator.maximumSample)
@@ -837,26 +875,8 @@ final class SrtSocketContext {
         let ready = buffer!.drain(now: now)
         guard !ready.isEmpty else { return }
 
-        var bytes = 0
         for packet in ready {
-            var payload = packet.payload
-            if packet.encryptionFlags != 0 {
-                guard let encryption, let keyFlags = KeyMaterialFrame.KeyFlags(rawValue: packet.encryptionFlags),
-                      let opened = encryption.decrypt(payload, sequence: packet.packetSequenceNumber, keyFlags: keyFlags) else {
-                    statistics.undecryptablePackets += 1
-                    continue
-                }
-                payload = opened
-                statistics.decryptedPackets += 1
-            } else if encryption != nil {
-                /// A socket with keys takes no clear packets, as libsrt does
-                /// since 1.5.4. It is dropped here rather than on arrival so
-                /// its sequence number is still acknowledged.
-                statistics.undecryptablePackets += 1
-                continue
-            }
-            bytes += payload.count
-            deliver(SrtFrame(header: header, socketId: socketId, messageId: packet.messageNumber, payload: payload))
+            deliver(SrtFrame(header: header, socketId: socketId, messageId: packet.messageNumber, payload: packet.payload))
         }
 
         statistics.buffer = buffer!.statistics

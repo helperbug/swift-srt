@@ -29,7 +29,7 @@ struct DataPacketFrame: ByteFrame {
 
     /// The sequential number of the data packet. Range [0; 2^31 - 1].
     var packetSequenceNumber: UInt32 {
-        let val = data.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian & 0x7FFFFFFF
+        let val = data.uint32(at: 0)! & 0x7FFFFFFF
         
         return val
     }
@@ -56,15 +56,15 @@ struct DataPacketFrame: ByteFrame {
 
     /// The sequential number of consecutive data packets that form a message (see PP field).
     var messageNumber: UInt32 {
-        return data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian & 0x03FFFFFF
+        return data.uint32(at: 4)! & 0x03FFFFFF
     }
 
     var timestamp: UInt32 {
-        return data.subdata(in: 8..<12).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
+        return data.uint32(at: 8)!
     }
 
     var destinationSocketID: UInt32 {
-        return data.subdata(in: 12..<16).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
+        return data.uint32(at: 12)!
     }
 
     /// Payload: variable length. AES-CTR adds no tag, so encrypted and clear

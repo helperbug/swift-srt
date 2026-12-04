@@ -53,9 +53,9 @@ public struct RewindBuffer: Sendable {
     private static let restartThreshold: Int64 = 90_000
 
     public init(window: Duration = .seconds(60), capacity: Int = 192 << 20) {
-        self.window = window
-        self.capacity = capacity
-        windowTicks = Int64((window.seconds * 90_000).rounded())
+        self.window = max(.zero, window)
+        self.capacity = max(0, capacity)
+        windowTicks = Int64(min(max(0, window.seconds * 90_000), Double(Int64.max / 2)).rounded())
     }
 
     public var isEmpty: Bool { entries.isEmpty }
@@ -107,14 +107,21 @@ public struct RewindBuffer: Sendable {
         if description.picture { latestTime = max(latestTime ?? time, time) }
 
         trim()
+        // If even the newest group cannot fit, discard it as a whole and
+        // wait for a fresh keyframe. capacity is a hard byte ceiling.
+        if bytes > capacity {
+            evicted += entries.count
+            removeAll()
+            return nil
+        }
         return entry
     }
 
     /// Lets the oldest keyframe group go while what is left still reaches
     /// the whole window back, so the buffer holds at least the window and
     /// at most one group more; and whatever the window, while it holds more
-    /// than its capacity. The newest group always stays, however long or
-    /// large.
+    /// than its capacity. append discards an oversized final group when no
+    /// complete older group remains to evict.
     private mutating func trim() {
         guard let latestTime else { return }
         while let cut = entries.dropFirst().firstIndex(where: \.isKeyframe),

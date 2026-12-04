@@ -1,0 +1,487 @@
+{
+  "date": "2026-12-03",
+  "swift": "6.4",
+  "referenceROCK": "libsrt 1.5.4",
+  "referenceLocal": "libsrt 1.5.7",
+  "fixture": {
+    "codec_name": "h264",
+    "width": 3840,
+    "height": 2160,
+    "r_frame_rate": "30/1",
+    "nb_read_frames": "1800",
+    "seconds": 60.0,
+    "videoBitrate": 25000000,
+    "muxBitrate": 30000000
+  },
+  "roleMatrix": [
+    {
+      "case": "send-caller-clear-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerPeakRSSKiB": 17068
+      },
+      "localExit": 0
+    },
+    {
+      "case": "send-caller-aes-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerPeakRSSKiB": 17088
+      },
+      "localExit": 0
+    },
+    {
+      "case": "send-listener-clear-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerPeakRSSKiB": 17072
+      },
+      "localExit": 0
+    },
+    {
+      "case": "send-listener-aes-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerPeakRSSKiB": 17088
+      },
+      "localExit": 0
+    },
+    {
+      "case": "send-rendezvous-clear-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerPeakRSSKiB": 17064
+      },
+      "localExit": 0
+    },
+    {
+      "case": "send-rendezvous-aes-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerPeakRSSKiB": 17064
+      },
+      "localExit": 0
+    },
+    {
+      "case": "receive-caller-clear-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerInputDrops": 0,
+        "peerPeakRSSKiB": 17084
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "localExit": 0
+    },
+    {
+      "case": "receive-caller-aes-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerInputDrops": 0,
+        "peerPeakRSSKiB": 17072
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "localExit": 0
+    },
+    {
+      "case": "receive-listener-clear-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerInputDrops": 0,
+        "peerPeakRSSKiB": 17084
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "localExit": 0
+    },
+    {
+      "case": "receive-listener-aes-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerInputDrops": 0,
+        "peerPeakRSSKiB": 17048
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "localExit": 0
+    },
+    {
+      "case": "receive-rendezvous-clear-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerInputDrops": 0,
+        "peerPeakRSSKiB": 17084
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "localExit": 0
+    },
+    {
+      "case": "receive-rendezvous-aes-0",
+      "passed": true,
+      "expected": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+        "peerExit": 0,
+        "peerInputDrops": 0,
+        "peerPeakRSSKiB": 17080
+      },
+      "actual": {
+        "bytes": 22481604,
+        "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+      },
+      "localExit": 0
+    }
+  ],
+  "fourStreams60Seconds": [
+    {
+      "case": "send-caller-aes-0",
+      "passed": true,
+      "expected": {
+        "bytes": 224981668,
+        "sha256": "5f6a4c58651638a912e6fc3bca3740b8c6fbb69b5e34eab0573eaf63a45ac706"
+      },
+      "actual": {
+        "bytes": 224981668,
+        "sha256": "5f6a4c58651638a912e6fc3bca3740b8c6fbb69b5e34eab0573eaf63a45ac706",
+        "peerExit": 0,
+        "peerInputDrops": 0,
+        "peerPeakRSSKiB": 16936
+      },
+      "localExit": 0,
+      "localPeakRSSKiB": 14944
+    },
+    {
+      "case": "send-caller-aes-1",
+      "passed": true,
+      "expected": {
+        "bytes": 224981668,
+        "sha256": "5f6a4c58651638a912e6fc3bca3740b8c6fbb69b5e34eab0573eaf63a45ac706"
+      },
+      "actual": {
+        "bytes": 224981668,
+        "sha256": "5f6a4c58651638a912e6fc3bca3740b8c6fbb69b5e34eab0573eaf63a45ac706",
+        "peerExit": 0,
+        "peerInputDrops": 0,
+        "peerPeakRSSKiB": 17112
+      },
+      "localExit": 0,
+      "localPeakRSSKiB": 14720
+    },
+    {
+      "case": "send-caller-aes-2",
+      "passed": true,
+      "expected": {
+        "bytes": 224981668,
+        "sha256": "5f6a4c58651638a912e6fc3bca3740b8c6fbb69b5e34eab0573eaf63a45ac706"
+      },
+      "actual": {
+        "bytes": 224981668,
+        "sha256": "5f6a4c58651638a912e6fc3bca3740b8c6fbb69b5e34eab0573eaf63a45ac706",
+        "peerExit": 0,
+        "peerInputDrops": 0,
+        "peerPeakRSSKiB": 17088
+      },
+      "localExit": 0,
+      "localPeakRSSKiB": 14992
+    },
+    {
+      "case": "send-caller-aes-3",
+      "passed": true,
+      "expected": {
+        "bytes": 224981668,
+        "sha256": "5f6a4c58651638a912e6fc3bca3740b8c6fbb69b5e34eab0573eaf63a45ac706"
+      },
+      "actual": {
+        "bytes": 224981668,
+        "sha256": "5f6a4c58651638a912e6fc3bca3740b8c6fbb69b5e34eab0573eaf63a45ac706",
+        "peerExit": 0,
+        "peerInputDrops": 0,
+        "peerPeakRSSKiB": 16988
+      },
+      "localExit": 0,
+      "localPeakRSSKiB": 14704
+    }
+  ],
+  "finalRegression": {
+    "debugTests": 334,
+    "releaseTests": 334,
+    "testFailures": 0,
+    "warningsAsErrors": true,
+    "rockAES4K30": [
+      {
+        "case": "send-caller-aes-0",
+        "passed": true,
+        "expected": {
+          "bytes": 22481604,
+          "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+        },
+        "actual": {
+          "bytes": 22481604,
+          "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+          "peerExit": 0,
+          "peerInputDrops": 0,
+          "peerPeakRSSKiB": 17092,
+          "peerCPUSeconds": 1.431474,
+          "peerWallSeconds": 8.895944773001247
+        },
+        "localExit": 0,
+        "localRSSKiB": [
+          [
+            0.01,
+            4400
+          ],
+          [
+            1.03,
+            11664
+          ],
+          [
+            2.05,
+            12400
+          ],
+          [
+            3.07,
+            12656
+          ],
+          [
+            4.08,
+            12768
+          ],
+          [
+            5.1,
+            12896
+          ],
+          [
+            6.12,
+            13024
+          ],
+          [
+            7.14,
+            13024
+          ],
+          [
+            8.15,
+            13056
+          ]
+        ],
+        "localCPUPercent": [
+          [
+            0.01,
+            0.0
+          ],
+          [
+            1.03,
+            39.9
+          ],
+          [
+            2.05,
+            40.0
+          ],
+          [
+            3.07,
+            31.9
+          ],
+          [
+            4.08,
+            33.9
+          ],
+          [
+            5.1,
+            47.3
+          ],
+          [
+            6.12,
+            39.5
+          ],
+          [
+            7.14,
+            9.1
+          ],
+          [
+            8.15,
+            3.0
+          ]
+        ]
+      },
+      {
+        "case": "receive-listener-aes-0",
+        "passed": true,
+        "expected": {
+          "bytes": 22481604,
+          "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9",
+          "peerExit": 0,
+          "peerInputDrops": 0,
+          "peerPeakRSSKiB": 17092,
+          "peerCPUSeconds": 1.263715,
+          "peerWallSeconds": 9.027457901000162
+        },
+        "actual": {
+          "bytes": 22481604,
+          "sha256": "5874c81c07ae1cf810d0cec7a975d9123a1e5069aafb6bc6481e17cc106374a9"
+        },
+        "localExit": 0,
+        "localRSSKiB": [
+          [
+            0.0,
+            8144
+          ],
+          [
+            1.02,
+            15088
+          ],
+          [
+            2.04,
+            19984
+          ],
+          [
+            3.05,
+            19984
+          ],
+          [
+            4.07,
+            19984
+          ],
+          [
+            5.09,
+            19984
+          ],
+          [
+            6.1,
+            20048
+          ],
+          [
+            7.11,
+            20048
+          ],
+          [
+            8.13,
+            20048
+          ],
+          [
+            9.15,
+            20144
+          ]
+        ],
+        "localCPUPercent": [
+          [
+            0.0,
+            0.4
+          ],
+          [
+            1.02,
+            17.1
+          ],
+          [
+            2.04,
+            34.0
+          ],
+          [
+            3.05,
+            41.4
+          ],
+          [
+            4.07,
+            44.1
+          ],
+          [
+            5.09,
+            42.2
+          ],
+          [
+            6.1,
+            41.4
+          ],
+          [
+            7.11,
+            21.2
+          ],
+          [
+            8.13,
+            3.0
+          ],
+          [
+            9.15,
+            2.1
+          ]
+        ]
+      }
+    ],
+    "snapshotRerun": {
+      "status": "blocked",
+      "reason": "desktop session locked",
+      "screenLockConfirmed": true,
+      "enqueued": 179,
+      "pictureChanges": 0,
+      "rejected": 0,
+      "notes": "The earlier 4K30 snapshot test passed. Repeated final checks received all frames but could not read a displayed image. Native decode counters advanced with no drops. Explicit pause and a temporary display wake assertion did not resolve readback. CGSessionCopyCurrentDictionary reported CGSSessionScreenIsLocked=true. Validation executables now reject this environment before starting."
+    }
+  }
+}

@@ -19,9 +19,10 @@ public struct SrtSocketOutbound: Sendable {
     /// Queues one payload. For MPEG-TS this is one or more whole 188 byte
     /// packets, at most the negotiated payload size per call.
     ///
-    /// `.overflowed` means the socket's owner is not keeping up: the payload
-    /// was queued and the oldest event waiting was let go. `.closed` means the
-    /// socket is gone and nothing will be sent.
+    /// `.queued` admits the payload to the bounded inbox; subsequent protocol
+    /// window or deadline drops are reported in socket statistics. `.overflowed`
+    /// rejects this payload and preserves all previously accepted work.
+    /// `.closed` means close has begun or the socket has ended.
     @discardableResult
     public func send(_ payload: Data) -> SrtSendResult {
         inbox.yield(.send(payload))

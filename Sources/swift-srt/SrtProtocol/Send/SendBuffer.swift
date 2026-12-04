@@ -12,9 +12,10 @@ import Foundation
 struct SendBuffer: Sendable {
 
     struct Entry: Sendable {
-        let packet: DataPacketFrame
+        var packet: DataPacketFrame
         /// Our clock when the packet was first sent.
         let sent: UInt32
+        var transmitted: Bool
         var retransmissions = 0
         /// Our clock when it last went out again, for the once-per-round-trip rule.
         var lastRetransmit: UInt32?
@@ -57,6 +58,7 @@ struct SendBuffer: Sendable {
 
     var count: Int { entries.count }
     var isFull: Bool { entries.count >= capacity }
+    var availableCapacity: Int { max(0, capacity - entries.count) }
 
     /// Assigns the next sequence number, and a message number too when this
     /// packet starts a message.
@@ -73,14 +75,22 @@ struct SendBuffer: Sendable {
     }
 
     /// Records a packet that just went out for the first time.
-    mutating func store(_ packet: DataPacketFrame, sent: UInt32) {
+    mutating func store(_ packet: DataPacketFrame, sent: UInt32, transmitted: Bool = true) {
         let sequence = packet.packetSequenceNumber
-        entries[sequence] = Entry(packet: packet, sent: sent)
+        entries[sequence] = Entry(packet: packet, sent: sent, transmitted: transmitted)
         if oldest == nil || SrtSequence.compare(sequence, oldest!) < 0 { oldest = sequence }
         if newest == nil || SrtSequence.compare(sequence, newest!) > 0 { newest = sequence }
         if SrtSequence.compare(nextSequence, sequence) <= 0 { nextSequence = SrtSequence.increment(sequence) }
         statistics.sent += 1
         statistics.bytesSent += packet.payload.count
+    }
+
+    /// Preserve the exact ciphertext used on the first physical transmission.
+    mutating func didTransmit(_ packet: DataPacketFrame) {
+        let sequence = packet.packetSequenceNumber
+        guard entries[sequence] != nil else { return }
+        entries[sequence]!.packet = packet
+        entries[sequence]!.transmitted = true
     }
 
     /// The peer has everything before `sequence`; forget it.
@@ -105,6 +115,7 @@ struct SendBuffer: Sendable {
             statistics.nakReferencesUnknown += 1
             return .unknown
         }
+        guard entry.transmitted else { return .inFlight }
         if holdOff > 0, let last = entry.lastRetransmit, SrtClock.elapsed(from: last, to: now) <= holdOff {
             statistics.retransmissionsSuppressed += 1
             return .inFlight

@@ -1,0 +1,793 @@
+{
+  "date": "2026-12-03",
+  "experiments": {
+    "ROCK transport": {
+      "direction": "send",
+      "seconds": 20,
+      "tiers": [
+        {
+          "streams": 2,
+          "passed": true,
+          "offeredMbps": 60,
+          "passedStreams": 2,
+          "localSumPeakRSSMiB": 25.9,
+          "localSumPeakCPUPercent": 47.7,
+          "remoteCPUSeconds": 9.61
+        },
+        {
+          "streams": 3,
+          "passed": true,
+          "offeredMbps": 90,
+          "passedStreams": 3,
+          "localSumPeakRSSMiB": 39.6,
+          "localSumPeakCPUPercent": 63.2,
+          "remoteCPUSeconds": 11.45
+        },
+        {
+          "streams": 4,
+          "passed": true,
+          "offeredMbps": 120,
+          "passedStreams": 4,
+          "localSumPeakRSSMiB": 52.2,
+          "localSumPeakCPUPercent": 88.9,
+          "remoteCPUSeconds": 13.55
+        },
+        {
+          "streams": 5,
+          "passed": true,
+          "offeredMbps": 150,
+          "passedStreams": 5,
+          "localSumPeakRSSMiB": 72.0,
+          "localSumPeakCPUPercent": 95.8,
+          "remoteCPUSeconds": 14.9
+        },
+        {
+          "streams": 6,
+          "passed": true,
+          "offeredMbps": 180,
+          "passedStreams": 6,
+          "localSumPeakRSSMiB": 98.3,
+          "localSumPeakCPUPercent": 107.5,
+          "remoteCPUSeconds": 16.52
+        },
+        {
+          "streams": 7,
+          "passed": false,
+          "offeredMbps": 210,
+          "passedStreams": 0,
+          "localSumPeakRSSMiB": 238.8,
+          "localSumPeakCPUPercent": 161.6,
+          "remoteCPUSeconds": 14.63
+        }
+      ]
+    },
+    "ROCK player 2\u20134": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "600",
+        "seconds": 20.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "tiers": [
+        {
+          "streams": 2,
+          "passed": true,
+          "peakRSSMiB": 261.8,
+          "peakCPUPercent": 57.0,
+          "submittedFrames": 1198,
+          "passedStreams": 2,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 3,
+          "passed": true,
+          "peakRSSMiB": 337.6,
+          "peakCPUPercent": 78.1,
+          "submittedFrames": 1797,
+          "passedStreams": 3,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 4,
+          "passed": true,
+          "peakRSSMiB": 425.8,
+          "peakCPUPercent": 89.1,
+          "submittedFrames": 2396,
+          "passedStreams": 4,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        }
+      ]
+    },
+    "ROCK player 5": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "600",
+        "seconds": 20.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "source": "ROCK libsrt",
+      "tiers": [
+        {
+          "streams": 5,
+          "passed": false,
+          "peakRSSMiB": 484.5,
+          "peakCPUPercent": 127.4,
+          "submittedFrames": 2506,
+          "passedStreams": 0,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        }
+      ]
+    },
+    "Local player before optimizations": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "600",
+        "seconds": 20.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "source": "local libsrt",
+      "tiers": [
+        {
+          "streams": 9,
+          "passed": true,
+          "peakRSSMiB": 793.2,
+          "peakCPUPercent": 150.8,
+          "submittedFrames": 5391,
+          "passedStreams": 9,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 10,
+          "passed": true,
+          "peakRSSMiB": 863.8,
+          "peakCPUPercent": 161.3,
+          "submittedFrames": 5990,
+          "passedStreams": 10,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 11,
+          "passed": true,
+          "peakRSSMiB": 947.8,
+          "peakCPUPercent": 187.1,
+          "submittedFrames": 6589,
+          "passedStreams": 11,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 12,
+          "passed": false,
+          "peakRSSMiB": 1022.8,
+          "peakCPUPercent": 207.3,
+          "submittedFrames": 7188,
+          "passedStreams": 11,
+          "steadyNativeDrops": 1,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        }
+      ]
+    },
+    "Local player optimized 150ms": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "600",
+        "seconds": 20.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "binarySHA256": "8d52663493c44f483113a44e2fe1930c3b21b26c99e4939305e2b7e32e2586fb",
+      "presentationDelayMs": 150,
+      "source": "local libsrt",
+      "tiers": [
+        {
+          "streams": 12,
+          "passed": true,
+          "peakRSSMiB": 1023.1,
+          "peakCPUPercent": 194.7,
+          "submittedFrames": 7188,
+          "passedStreams": 12,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 13,
+          "passed": false,
+          "peakRSSMiB": 1090.1,
+          "peakCPUPercent": 204.2,
+          "submittedFrames": 7787,
+          "passedStreams": 11,
+          "steadyNativeDrops": 2,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        }
+      ]
+    },
+    "Local player 300ms": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "600",
+        "seconds": 20.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "binarySHA256": "8d52663493c44f483113a44e2fe1930c3b21b26c99e4939305e2b7e32e2586fb",
+      "presentationDelayMs": 300,
+      "source": "local libsrt",
+      "tiers": [
+        {
+          "streams": 13,
+          "passed": true,
+          "peakRSSMiB": 1114.9,
+          "peakCPUPercent": 209.6,
+          "submittedFrames": 7787,
+          "passedStreams": 13,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 14,
+          "passed": true,
+          "peakRSSMiB": 1177.9,
+          "peakCPUPercent": 221.2,
+          "submittedFrames": 8386,
+          "passedStreams": 14,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 15,
+          "passed": true,
+          "peakRSSMiB": 1275.8,
+          "peakCPUPercent": 237.3,
+          "submittedFrames": 8985,
+          "passedStreams": 15,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 16,
+          "passed": true,
+          "peakRSSMiB": 1344.7,
+          "peakCPUPercent": 259.6,
+          "submittedFrames": 9584,
+          "passedStreams": 16,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 17,
+          "passed": true,
+          "peakRSSMiB": 1455.9,
+          "peakCPUPercent": 308.1,
+          "submittedFrames": 10183,
+          "passedStreams": 17,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 18,
+          "passed": true,
+          "peakRSSMiB": 1502.5,
+          "peakCPUPercent": 283.1,
+          "submittedFrames": 10782,
+          "passedStreams": 18,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 19,
+          "passed": true,
+          "peakRSSMiB": 1577.3,
+          "peakCPUPercent": 301.2,
+          "submittedFrames": 11381,
+          "passedStreams": 19,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 20,
+          "passed": false,
+          "peakRSSMiB": 1700.7,
+          "peakCPUPercent": 319.9,
+          "submittedFrames": 11980,
+          "passedStreams": 19,
+          "steadyNativeDrops": 541,
+          "lateSubmissions": 0,
+          "decodedSizes": [],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        }
+      ]
+    },
+    "Local player 500ms confirmation": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "600",
+        "seconds": 20.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "binarySHA256": "1a80598ba0ceb87e7ec22af515297019fe2e0c84e4963d191f560a7ee6018db8",
+      "presentationDelayMs": 500,
+      "source": "local libsrt",
+      "tiers": [
+        {
+          "streams": 20,
+          "passed": true,
+          "peakRSSMiB": 1519.0,
+          "peakCPUPercent": 321.1,
+          "submittedFrames": 11980,
+          "passedStreams": 20,
+          "steadyNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        }
+      ]
+    },
+    "Local player 500ms next tier": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "600",
+        "seconds": 20.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "binarySHA256": "1a80598ba0ceb87e7ec22af515297019fe2e0c84e4963d191f560a7ee6018db8",
+      "presentationDelayMs": 500,
+      "source": "local libsrt",
+      "tiers": [
+        {
+          "streams": 21,
+          "passed": false,
+          "peakRSSMiB": 1537.2,
+          "peakCPUPercent": 341.9,
+          "submittedFrames": 12579,
+          "passedStreams": 20,
+          "steadyNativeDrops": 1,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        }
+      ]
+    },
+    "Local player overload": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "600",
+        "seconds": 20.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "binarySHA256": "1a80598ba0ceb87e7ec22af515297019fe2e0c84e4963d191f560a7ee6018db8",
+      "presentationDelayMs": 500,
+      "source": "local libsrt",
+      "tiers": [
+        {
+          "streams": 22,
+          "passed": false,
+          "peakRSSMiB": 1763.9,
+          "peakCPUPercent": 348.3,
+          "submittedFrames": 13178,
+          "passedStreams": 12,
+          "steadyNativeDrops": 868,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 24,
+          "passed": false,
+          "peakRSSMiB": 1874.4,
+          "peakCPUPercent": 402.7,
+          "submittedFrames": 14376,
+          "passedStreams": 14,
+          "steadyNativeDrops": 4920,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 26,
+          "passed": false,
+          "peakRSSMiB": 2162.6,
+          "peakCPUPercent": 421.8,
+          "submittedFrames": 4947,
+          "passedStreams": 0,
+          "steadyNativeDrops": 1203,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 178529,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 28,
+          "passed": false,
+          "peakRSSMiB": 2098.0,
+          "peakCPUPercent": 388.3,
+          "submittedFrames": 2376,
+          "passedStreams": 0,
+          "steadyNativeDrops": 514,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 342221,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 30,
+          "passed": false,
+          "error": "Expecting value: line 1 column 1 (char 0)",
+          "peakRSSMiB": 1902.9,
+          "peakCPUPercent": 411.0
+        },
+        {
+          "streams": 32,
+          "passed": false,
+          "peakRSSMiB": 2199.0,
+          "peakCPUPercent": 408.4,
+          "submittedFrames": 2334,
+          "passedStreams": 0,
+          "steadyNativeDrops": 269,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 427786,
+          "inboxDrops": 0
+        }
+      ]
+    },
+    "Direct media 20": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "600",
+        "seconds": 20.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "presentationDelayMs": 500,
+      "binarySHA256": "e2d33dad4812ccf95e6ba5500674fb72a9d13639e1101e2e969a8ca628e275a2",
+      "source": "direct shared compressed access units",
+      "tiers": [
+        {
+          "streams": 20,
+          "passed": false,
+          "peakRSSMiB": 305.3,
+          "peakCPUPercent": 48.7,
+          "submittedFrames": 12000,
+          "passedStreams": 17,
+          "steadyNativeDrops": 5,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        }
+      ]
+    },
+    "Direct media overload": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "600",
+        "seconds": 20.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "presentationDelayMs": 500,
+      "binarySHA256": "e2d33dad4812ccf95e6ba5500674fb72a9d13639e1101e2e969a8ca628e275a2",
+      "source": "direct shared compressed access units",
+      "tiers": [
+        {
+          "streams": 24,
+          "passed": false,
+          "peakRSSMiB": 364.0,
+          "peakCPUPercent": 50.4,
+          "submittedFrames": 14400,
+          "passedStreams": 19,
+          "steadyNativeDrops": 2005,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 32,
+          "passed": false,
+          "peakRSSMiB": 398.2,
+          "peakCPUPercent": 81.0,
+          "submittedFrames": 19200,
+          "passedStreams": 7,
+          "steadyNativeDrops": 12525,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 40,
+          "passed": false,
+          "peakRSSMiB": 315.4,
+          "peakCPUPercent": 99.4,
+          "submittedFrames": 24000,
+          "passedStreams": 2,
+          "steadyNativeDrops": 19039,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 48,
+          "passed": false,
+          "peakRSSMiB": 345.3,
+          "peakCPUPercent": 119.3,
+          "submittedFrames": 28800,
+          "passedStreams": 1,
+          "steadyNativeDrops": 23549,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 56,
+          "passed": false,
+          "peakRSSMiB": 395.6,
+          "peakCPUPercent": 150.7,
+          "submittedFrames": 33600,
+          "passedStreams": 0,
+          "steadyNativeDrops": 28058,
+          "lateSubmissions": 12,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        },
+        {
+          "streams": 64,
+          "passed": false,
+          "peakRSSMiB": 446.3,
+          "peakCPUPercent": 143.2,
+          "submittedFrames": 38400,
+          "passedStreams": 0,
+          "steadyNativeDrops": 31563,
+          "lateSubmissions": 652,
+          "decodedSizes": [
+            [
+              3840,
+              2160
+            ]
+          ],
+          "expiredPackets": 0,
+          "inboxDrops": 0
+        }
+      ]
+    },
+    "Local player 12 streams 60-second confirmation": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "1800",
+        "seconds": 60.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "binarySHA256": "1a80598ba0ceb87e7ec22af515297019fe2e0c84e4963d191f560a7ee6018db8",
+      "presentationDelayMs": 150,
+      "source": "local libsrt",
+      "tiers": [
+        {
+          "streams": 12,
+          "passed": true,
+          "peakRSSMiB": 2631.3,
+          "peakCPUPercent": 193.9,
+          "submittedFrames": 21588,
+          "passedStreams": 12,
+          "steadyNativeDrops": 0,
+          "startupNativeDrops": 11,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            "3840x2160"
+          ],
+          "receivedBytes": 2699780016,
+          "expiredPackets": 0,
+          "inboxDrops": 0,
+          "undecryptable": 0,
+          "allStreamsUnitsDropped": 0
+        }
+      ]
+    },
+    "Local player 20 streams 60-second confirmation": {
+      "fixture": {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "30/1",
+        "nb_read_frames": "1800",
+        "seconds": 60.0,
+        "videoBitrate": 25000000,
+        "muxBitrate": 30000000
+      },
+      "binarySHA256": "1a80598ba0ceb87e7ec22af515297019fe2e0c84e4963d191f560a7ee6018db8",
+      "presentationDelayMs": 500,
+      "source": "local libsrt",
+      "tiers": [
+        {
+          "streams": 20,
+          "passed": false,
+          "peakRSSMiB": 4419.6,
+          "peakCPUPercent": 335.7,
+          "submittedFrames": 35980,
+          "passedStreams": 18,
+          "steadyNativeDrops": 2,
+          "startupNativeDrops": 0,
+          "lateSubmissions": 0,
+          "decodedSizes": [
+            "3840x2160"
+          ],
+          "receivedBytes": 4499633360,
+          "expiredPackets": 0,
+          "inboxDrops": 0,
+          "undecryptable": 0,
+          "allStreamsUnitsDropped": 0
+        }
+      ]
+    }
+  }
+}

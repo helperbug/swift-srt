@@ -48,6 +48,10 @@ let package = Package(
             name: "srt-player",
             dependencies: ["SwiftSrt", "SwiftSrtMedia"],
             path: "Sources/srt-player"),
+        .executableTarget(
+            name: "srt-media-benchmark",
+            dependencies: ["SwiftSrtMedia"],
+            path: "Sources/srt-media-benchmark"),
         .target(
             name: "SrtNetem",
             path: "Sources/SrtNetem"),

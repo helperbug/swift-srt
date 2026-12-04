@@ -173,13 +173,14 @@ public final class SrtPlayer {
         arrival.append(id)
         state = .playing
 
-        consumers[id] = Task { [weak self] in
+        let input = renderer.input
+        consumers[id] = Task.detached(priority: .userInitiated) { [weak self] in
             for await unit in pipeline.units {
-                renderer.render(unit)
+                input.render(unit)
             }
             let reason = await pipeline.finished
-            renderer.streamEnded()
-            self?.remove(id, reason: reason)
+            input.finish()
+            await self?.remove(id, reason: reason)
         }
         return stream
     }

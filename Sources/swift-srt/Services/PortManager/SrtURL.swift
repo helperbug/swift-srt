@@ -47,7 +47,8 @@ public struct SrtURL: Sendable, Equatable, CustomStringConvertible {
     /// it is a listener. An IPv6 address goes in brackets. The keys are
     /// libsrt's: `mode`, `streamid`, `passphrase`, `pbkeylen`, `latency`,
     /// `rcvlatency`, `peerlatency`, `port`, `adapter`, `conntimeo`,
-    /// `peeridletimeo`, `payloadsize`, `kmrefreshrate`, `kmpreannounce`.
+    /// `peeridletimeo`, `payloadsize`, `kmrefreshrate`, `kmpreannounce`, `maxbw`.
+    /// `sendqueuebytes` and `maxmessagesize` are SwiftSrt-specific limits.
     /// Throws `SrtError.invalidURL` for anything else.
     public init(_ text: String) throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -93,6 +94,12 @@ public struct SrtURL: Sendable, Equatable, CustomStringConvertible {
             case "conntimeo": options.connectTimeout = .milliseconds(try number(Int64.self))
             case "peeridletimeo": options.peerIdleTimeout = .milliseconds(try number(Int64.self))
             case "payloadsize": options.payloadSize = try number()
+            case "maxbw":
+                let rate: Int = try number()
+                guard rate == -1 || rate > 0 else { throw SrtError.invalidURL("maxbw must be -1 or a positive byte rate") }
+                options.maximumBandwidth = rate == -1 ? nil : rate
+            case "sendqueuebytes": options.sendQueueBytes = try number()
+            case "maxmessagesize": options.maximumMessageSize = try number()
             case "kmrefreshrate": options.keyRefreshRate = try number()
             case "kmpreannounce": options.keyPreAnnounce = try number()
             default: throw SrtError.invalidURL("unknown key \(item.name)")
@@ -127,6 +134,9 @@ public struct SrtURL: Sendable, Equatable, CustomStringConvertible {
         if options.connectTimeout != defaults.connectTimeout { query.append("conntimeo=\(options.connectTimeout.milliseconds)") }
         if options.peerIdleTimeout != defaults.peerIdleTimeout { query.append("peeridletimeo=\(options.peerIdleTimeout.milliseconds)") }
         if options.payloadSize != defaults.payloadSize { query.append("payloadsize=\(options.payloadSize)") }
+        if let rate = options.maximumBandwidth { query.append("maxbw=\(rate)") }
+        if options.sendQueueBytes != defaults.sendQueueBytes { query.append("sendqueuebytes=\(options.sendQueueBytes)") }
+        if options.maximumMessageSize != defaults.maximumMessageSize { query.append("maxmessagesize=\(options.maximumMessageSize)") }
         if options.keyRefreshRate != defaults.keyRefreshRate { query.append("kmrefreshrate=\(options.keyRefreshRate)") }
         if options.keyPreAnnounce != defaults.keyPreAnnounce { query.append("kmpreannounce=\(options.keyPreAnnounce)") }
 

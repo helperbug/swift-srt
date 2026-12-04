@@ -21,16 +21,14 @@ extension Data {
     /// The big-endian 32-bit word `offset` bytes from the start, or nil when
     /// it runs past the end.
     func uint32(at offset: Int) -> UInt32? {
-        guard offset >= 0, offset + 4 <= count else { return nil }
-        let start = startIndex + offset
-        return self[start..<start + 4].reduce(0) { $0 << 8 | UInt32($1) }
+        guard offset >= 0, count >= 4, offset <= count - 4 else { return nil }
+        return withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self).bigEndian }
     }
 
     /// The big-endian 16-bit word `offset` bytes from the start, or nil when
     /// it runs past the end.
     func uint16(at offset: Int) -> UInt16? {
-        guard offset >= 0, offset + 2 <= count else { return nil }
-        let start = startIndex + offset
-        return UInt16(self[start]) << 8 | UInt16(self[start + 1])
+        guard offset >= 0, count >= 2, offset <= count - 2 else { return nil }
+        return withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt16.self).bigEndian }
     }
 }

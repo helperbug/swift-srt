@@ -96,10 +96,117 @@ final class PlayerModel {
         for url in launch.urls {
             await open(url, rendering: launch.rendering, remember: false)
         }
+        if let frames = launch.benchmarkFrames {
+            FileHandle.standardOutput.write(Data("SRT_PLAYER_READY\n".utf8))
+            await benchmark(frames: frames)
+            return
+        }
+        if launch.smokeTest {
+            FileHandle.standardOutput.write(Data("SRT_PLAYER_READY\n".utf8))
+            await smoke()
+            return
+        }
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(5))
             print("── \(player.summary)")
         }
+    }
+
+    private struct BenchmarkRow: Codable {
+        var stream: String
+        var width: Int
+        var height: Int
+        var decodedWidth: Int
+        var decodedHeight: Int
+        var enqueued: Int
+        var notReady: Int
+        var rejected: Int
+        var late: Int
+        var rewindBytes: Int
+        var receivedBytes: Int
+        var networkLosses: Int
+        var expiredPackets: Int
+        var inboxDrops: Int
+        var undecryptable: Int
+        var allStreamsUnitsDropped: Int
+        var metrics: SrtVideoPerformance?
+        var warmupMetrics: SrtVideoPerformance?
+        var passed: Bool
+    }
+
+    /// Read native presentation counters, without screenshot work in the timed path.
+    private func benchmark(frames: Int) async {
+        let targets = streams
+        let started = ContinuousClock.now
+        let duration = Double(frames) / 30 + 2
+        var warmup: [UInt32: SrtVideoPerformance] = [:]
+        var progressAt = started
+        while ContinuousClock.now - started < .seconds(duration), !Task.isCancelled {
+            if ContinuousClock.now - started > .seconds(3), warmup.isEmpty {
+                for stream in targets { warmup[stream.id] = await stream.renderer.performanceMetrics() }
+            }
+            if ContinuousClock.now - progressAt >= .seconds(5) {
+                print("SRT_PLAYER_PROGRESS streams=\(targets.count) enqueued=\(targets.map { $0.renderer.framesPresented })")
+                progressAt = .now
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        var rows: [BenchmarkRow] = []
+        for stream in targets {
+            let renderer = stream.renderer
+            let metrics = await renderer.performanceMetrics()
+            let before = warmup[stream.id]
+            let size = renderer.videoSize ?? .zero
+            let decodedSize = renderer.displayedPixelSize ?? .zero
+            let passed = decodedSize.width == 3840 && decodedSize.height == 2160 && size.width == 3840 && size.height == 2160 && renderer.framesPresented >= frames - 2
+                && renderer.framesNotReady == 0 && renderer.framesRejected == 0
+                && metrics != nil && before != nil && (metrics?.totalFrames ?? 0) >= frames - 4
+                && metrics?.droppedFrames == before?.droppedFrames && metrics?.corruptedFrames == 0
+            rows.append(BenchmarkRow(stream: stream.name, width: Int(size.width), height: Int(size.height),
+                                     decodedWidth: Int(decodedSize.width), decodedHeight: Int(decodedSize.height),
+                                     enqueued: renderer.framesPresented, notReady: renderer.framesNotReady,
+                                     rejected: renderer.framesRejected, late: renderer.framesLate,
+                                     rewindBytes: renderer.rewindBytes,
+                                     receivedBytes: stream.statistics?.buffer.bytesReceived ?? 0,
+                                     networkLosses: stream.statistics?.buffer.lost ?? 0,
+                                     expiredPackets: stream.statistics?.buffer.dropped ?? 0,
+                                     inboxDrops: stream.statistics?.inboxDropped ?? 0,
+                                     undecryptable: stream.statistics?.undecryptablePackets ?? 0,
+                                     allStreamsUnitsDropped: player.stats.snapshot.unitsDropped,
+                                     metrics: metrics, warmupMetrics: before, passed: passed))
+        }
+        let passed = rows.count == launch.urls.count && !rows.isEmpty && rows.allSatisfy(\.passed)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let output = launch.benchmarkOutput, let data = try? encoder.encode(rows) { try? data.write(to: output, options: .atomic) }
+        print("SRT_PLAYER_BENCHMARK \(passed ? "PASS" : "FAIL") streams=\(rows.count) expectedFrames=\(frames)")
+        player.stop()
+        exit(passed ? 0 : 1)
+    }
+
+    /// Readback is restricted to this explicit validation mode.
+    private func smoke() async {
+        let deadline = ContinuousClock.now + .seconds(10)
+        var previous: Data?
+        var changes = 0
+        var enqueued = 0
+        var rejected = 0
+        while ContinuousClock.now < deadline, !Task.isCancelled {
+            if let renderer {
+                enqueued = max(enqueued, renderer.framesPresented)
+                rejected = max(rejected, renderer.framesRejected)
+                if let png = renderer.snapshotPNG(), png != previous {
+                    changes += 1
+                    previous = png
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        if let snapshot = launch.smokeSnapshot, let previous { try? previous.write(to: snapshot, options: .atomic) }
+        let passed = enqueued >= 60 && changes >= 3 && rejected == 0
+        player.stop()
+        print("SRT_PLAYER_SMOKE \(passed ? "PASS" : "FAIL") enqueued=\(enqueued) pictureChanges=\(changes) rejected=\(rejected)")
+        exit(passed ? 0 : 1)
     }
 
     func open(_ url: SrtURL, rendering: SrtRenderOptions, remember: Bool = true) async {

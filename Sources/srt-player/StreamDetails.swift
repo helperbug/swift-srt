@@ -40,9 +40,9 @@ struct StreamDetails: View {
                     StatRow("received", "\(statistics?.buffer.received ?? 0) pkts · \(Formatting.bytes(statistics?.buffer.bytesReceived ?? 0))")
                     StatRow("lost", "\(statistics?.buffer.lost ?? 0) · retransmitted \(statistics?.buffer.retransmitted ?? 0)")
                     StatRow("dropped", "\(statistics?.buffer.dropped ?? 0) too late · \(statistics?.undecryptablePackets ?? 0) undecryptable")
-                    StatRow("frames", "\(renderer.framesPresented) · late \(renderer.framesLate) · not ready \(renderer.framesNotReady)")
+                    StatRow("enqueued", "\(renderer.framesEnqueued) · late \(renderer.framesLate) · not ready \(renderer.framesNotReady)")
                     StatRow("clock", "\(Formatting.rate(renderer.clockRate)) · \(renderer.reanchors) reanchors · \(renderer.seeks) seeks")
-                    StatRow("rewind", "\(Formatting.behind(Formatting.seconds(renderer.rewind.duration))) of \(Int(renderer.options.rewindWindow.components.seconds)) s · \(Formatting.bytes(renderer.rewind.bytes))")
+                    StatRow("rewind", "\(Formatting.behind(Formatting.seconds(renderer.rewindDuration))) of \(Int(renderer.options.rewindWindow.components.seconds)) s · \(Formatting.bytes(renderer.rewindBytes))")
                     StatRow("key", "\(statistics?.keyRefreshes ?? 0) refreshes")
                 }
                 .font(.caption.monospaced())

@@ -123,7 +123,12 @@ public final class TsDemuxer {
         var units: [AccessUnit] = []
 
         while let packet = nextPacket() {
-            units.append(contentsOf: process(packet: packet))
+            // Borrow the aligned packet in place. No Data/Array allocation for
+            // each 188-byte TS packet, including null packets and unknown PIDs.
+            let completed = buffer.withUnsafeBytes { raw in
+                process(packet: UnsafeRawBufferPointer(rebasing: raw[packet]))
+            }
+            units.append(contentsOf: completed)
         }
 
         compact()
@@ -169,7 +174,7 @@ public final class TsDemuxer {
 
     /// Pulls one aligned 188-byte packet out of the buffer, resynchronising if
     /// the stream does not start on a sync byte.
-    private func nextPacket() -> Data? {
+    private func nextPacket() -> Range<Int>? {
 
         while buffer.count - cursor >= Self.packetSize {
 
@@ -178,7 +183,7 @@ public final class TsDemuxer {
             if buffer[start] == Self.syncByte {
                 cursor += Self.packetSize
                 packetsProcessed += 1
-                return buffer.subdata(in: start..<(start + Self.packetSize))
+                return (cursor - Self.packetSize)..<cursor
             }
 
             /// Lost alignment. Step forward looking for the next sync byte.
@@ -190,9 +195,9 @@ public final class TsDemuxer {
 
     // MARK: Transport layer
 
-    private func process(packet: Data) -> [AccessUnit] {
+    private func process(packet: UnsafeRawBufferPointer) -> [AccessUnit] {
 
-        let bytes = [UInt8](packet)
+        let bytes = packet.bindMemory(to: UInt8.self)
 
         let payloadUnitStart = bytes[1] & 0x40 != 0
         let pid = (UInt16(bytes[1] & 0x1F) << 8) | UInt16(bytes[2])
@@ -233,7 +238,7 @@ public final class TsDemuxer {
         }
         continuity[pid] = counter
 
-        let payload = Data(bytes[offset...])
+        let payload = Data(bytes: bytes.baseAddress!.advanced(by: offset), count: bytes.count - offset)
 
         if pid == Self.patPid {
             parsePat(payload: payload, payloadUnitStart: payloadUnitStart)
