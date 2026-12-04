@@ -29,11 +29,10 @@ final class SocketCloseTests: XCTestCase {
         XCTAssertEqual(confined.idleSockets(now: 4_500_000, timeout: 5_000_000), [10], "5.5 s later")
     }
 
-    /// A full stream lets its oldest event go and says so; a finished one
-    /// takes nothing.
+    /// Overflow rejects new data, preserving accepted work and terminal close.
     func testInboxCountsWhatItDrops() async {
-        let (events, continuation) = AsyncStream<SrtSocketEvent>.makeStream(bufferingPolicy: .bufferingNewest(4))
-        let inbox = SocketInbox(continuation)
+        let (events, continuation) = AsyncStream<SrtSocketEvent>.makeStream()
+        let inbox = SocketInbox(continuation, capacity: 4)
 
         let results = (0..<7).map { inbox.yield(.send(Data([UInt8($0)]))) }
         XCTAssertEqual(results, [.queued, .queued, .queued, .queued, .overflowed, .overflowed, .overflowed])
@@ -45,7 +44,7 @@ final class SocketCloseTests: XCTestCase {
         var seen: [SrtSocketEvent] = []
         for await event in events { seen.append(event) }
         let payloads = seen.compactMap { if case .send(let data) = $0 { return data.first } else { return nil } }
-        XCTAssertEqual(payloads, [4, 5, 6], "the newest kept; the close took the fourth slot")
+        XCTAssertEqual(payloads, [0, 1, 2, 3], "accepted work survives overflow and terminal close")
         guard case .closed(.localClose) = seen.last else { return XCTFail("the reason is the last event") }
     }
 

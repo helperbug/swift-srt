@@ -36,7 +36,7 @@ public struct SrtPacket: Sendable {
             return 0
         }
         
-        return data.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian & 0x7FFFFFFF
+        return data.uint32(at: 0)! & 0x7FFFFFFF
 
     }
     
@@ -46,7 +46,7 @@ public struct SrtPacket: Sendable {
             return 0
         }
         
-        return data.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
+        return data.uint32(at: 4)!
     }
     
     var timestamp: UInt32 {
@@ -55,7 +55,7 @@ public struct SrtPacket: Sendable {
             return 0
         }
 
-        return data.subdata(in: 8..<12).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
+        return data.uint32(at: 8)!
 
     }
     
@@ -65,7 +65,7 @@ public struct SrtPacket: Sendable {
             return 0
         }
 
-        return data.subdata(in: 12..<16).withUnsafeBytes { $0.load(as: UInt32.self) }.bigEndian
+        return data.uint32(at: 12)!
 
     }
     

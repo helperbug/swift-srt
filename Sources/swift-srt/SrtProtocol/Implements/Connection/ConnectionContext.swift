@@ -519,7 +519,8 @@ final class ConnectionContext: SrtConnectionProtocol, Sendable {
     func makeTicker() -> DispatchSourceTimer {
         /// Strict: without it the system coalesces a 10 ms timer to about 100 ms.
         let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
-        timer.schedule(deadline: .now() + .milliseconds(10), repeating: .milliseconds(10), leeway: .milliseconds(1))
+        let interval = options.maximumBandwidth == nil ? 10 : 1
+        timer.schedule(deadline: .now() + .milliseconds(interval), repeating: .milliseconds(interval), leeway: .microseconds(100))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             let now = clock.now
@@ -785,7 +786,7 @@ final class ConnectionContext: SrtConnectionProtocol, Sendable {
                 recordFailure(reason, awaitingSend: lastSend != nil, &confined)
 
             case .socketCreated(let engine, let reply):
-                let (events, continuation) = AsyncStream<SrtSocketEvent>.makeStream(bufferingPolicy: .bufferingNewest(4096))
+                let (events, continuation) = AsyncStream<SrtSocketEvent>.makeStream()
                 let id = engine.socketId
                 /// An owner that stops listening -- its task cancelled, or the
                 /// socket dropped -- closes the socket. The handler can run
@@ -794,10 +795,11 @@ final class ConnectionContext: SrtConnectionProtocol, Sendable {
                     guard case .cancelled = termination, let context = self else { return }
                     queue.async { context.close(socketId: id) }
                 }
-                let inbox = SocketInbox(continuation)
+                let inbox = SocketInbox(continuation, byteCapacity: options.sendQueueBytes, maximumMessageSize: options.maximumMessageSize)
 
                 engine.payloadSize = min(engine.payloadSize, options.payloadSize)
                 engine.setKeyRefresh(rate: options.keyRefreshRate, preAnnounce: options.keyPreAnnounce)
+                engine.maximumBandwidth = options.maximumBandwidth
                 engine.activate(now: clock.now)
 
                 let socket = SrtSocket(

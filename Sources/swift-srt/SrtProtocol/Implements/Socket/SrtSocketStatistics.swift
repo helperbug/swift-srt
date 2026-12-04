@@ -19,7 +19,7 @@ import Foundation
 /// Everything the receiver reports about one socket.
 public struct SrtSocketStatistics: Sendable, Equatable {
     public var buffer = SrtReceiveStatistics()
-    /// Events the socket's stream let go of because its owner fell behind.
+    /// Events rejected at admission because the socket's owner fell behind.
     public var inboxDropped = 0
     public var send = SrtSendStatistics()
     public var acksReceived = 0
@@ -35,6 +35,11 @@ public struct SrtSocketStatistics: Sendable, Equatable {
     public var peerRttMicroseconds: UInt32 = 0
     public var peerAvailableBuffer: UInt32 = 0
     public var flowWindowDrops = 0
+    /// Actual paced data transmissions, including repairs.
+    public var pacedPacketsSent = 0
+    public var pacingQueued = 0
+    public var pacingExpired = 0
+    public var pacingRejected = 0
     /// Packets sent again without a NAK: the tail of a burst the peer had
     /// gone quiet on, which it could not have asked for.
     public var tailRetransmissions = 0

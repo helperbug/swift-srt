@@ -35,8 +35,8 @@ struct StatsTable: View {
                 StatRow("latency", "\(Int((statistics?.latencyMicroseconds ?? 0) / 1_000)) ms")
                 StatRow("lost · retrans · dropped",
                         "\(statistics?.buffer.lost ?? 0) · \(statistics?.buffer.retransmitted ?? 0) · \(statistics?.buffer.dropped ?? 0)")
-                StatRow("frames · late", "\(renderer.framesPresented) · \(renderer.framesLate)")
-                StatRow("rewind", "\(Formatting.behind(Formatting.seconds(renderer.rewind.duration))) of \(Int(renderer.options.rewindWindow.components.seconds)) s · \(Formatting.bytes(renderer.rewind.bytes))")
+                StatRow("enqueued · late", "\(renderer.framesEnqueued) · \(renderer.framesLate)")
+                StatRow("rewind", "\(Formatting.behind(Formatting.seconds(renderer.rewindDuration))) of \(Int(renderer.options.rewindWindow.components.seconds)) s · \(Formatting.bytes(renderer.rewindBytes))")
                 StatRow("clock", Formatting.rate(renderer.clockRate))
             }
             .font(.caption.monospaced())

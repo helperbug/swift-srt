@@ -43,10 +43,25 @@ public struct SrtOptions: Sendable, Equatable {
     public var keyRefreshRate: UInt32 = 1 << 24
     public var keyPreAnnounce: UInt32 = 1 << 16
 
+    /// Upper bound on SRT data bytes per second, including the 16-byte SRT
+    /// header and retransmissions. nil keeps application-paced behavior.
+    /// Control packets bypass this budget. Bursts are capped at two milliseconds.
+    public var maximumBandwidth: Int?
+    /// Bytes admitted to the outbound inbox, before packetization.
+    public var sendQueueBytes: Int = 8 << 20
+    /// Maximum bytes in one outbound.send call; rejected atomically if larger.
+    public var maximumMessageSize: Int = 1 << 20
+
     public init() {}
 
     /// Throws `SrtError.invalidOptions` saying what is out of range.
     public func validate() throws {
+        guard sendQueueBytes > 0, maximumMessageSize > 0, maximumMessageSize <= sendQueueBytes else {
+            throw SrtError.invalidOptions("message and queue byte limits must be positive, with message <= queue")
+        }
+        if let maximumBandwidth, !(1...1_000_000_000).contains(maximumBandwidth) {
+            throw SrtError.invalidOptions("maximum bandwidth must be 1 to 1000000000 bytes/s")
+        }
         if let passphrase {
             do {
                 try SrtCrypto.validate(passphrase: passphrase)

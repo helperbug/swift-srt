@@ -3,8 +3,9 @@
 Secure Reliable Transport (SRT) in Swift, on Apple's Network framework. SRT
 is a protocol created, open-sourced, and maintained by Haivision; this is an
 independent implementation with no libsrt code in it. Swift 6 language mode
-with full data-race safety, no `@unchecked Sendable`, no
-`nonisolated(unsafe)`. macOS, iOS and tvOS 26 and later.
+with compiler-checked ownership and no `nonisolated(unsafe)`. The transport
+uses no unchecked Sendable types. Media has one narrow, documented Apple
+renderer bridge, with all renderer operations serialized by a per-stream mutex. macOS, iOS and tvOS 26 and later.
 
 The wire protocol follows the SRT specification and is checked against
 libsrt 1.5.7 in every role. The API is Swift-native: a call returns its
@@ -27,7 +28,7 @@ Pre-alpha: the API may still change.
 | Loss | every packet recovered through 20% loss each way, at 200 ms and at 1 s latency |
 | MPEG-TS demux, H.264 and HEVC to `CMSampleBuffer`, SwiftUI player | done; AAC is demuxed but not played |
 | Player: rewind buffer, pause, frame step, scrub, rate, go live, snapshot, many streams at once | done |
-| Bandwidth pacing | not yet: the application paces, retransmissions are not smoothed |
+| Bandwidth pacing | optional bounded data/retransmission token bucket; control packets bypass it |
 | Bonding, FEC, file mode, AES-GCM | out of scope |
 
 "Interoperates with libsrt 1.5.7" means what `Scripts/interop.sh` runs
@@ -88,7 +89,7 @@ func send(_ chunks: [Data]) async throws {
     let outbound = socket.outbound               // Sendable: hand it to whatever produces data
     let running = Task.detached { await socket.run() }   // a socket that only sends
     for chunk in chunks {
-        outbound.send(chunk)                     // .queued, .overflowed or .closed
+        outbound.send(chunk)                     // admitted, rejected for capacity, or closed
     }
     outbound.close()                             // what is queued goes first, then SHUTDOWN
     await running.value
@@ -127,6 +128,34 @@ try manager.addListener(port: 9000, accept: { request in
 }) { socket in /* ... */ }
 ```
 
+## Admission, pacing, and overload
+
+`SrtSocketOutbound.send` rejects new work with `.overflowed` when the inbox
+is full; it never evicts an already accepted payload. `.queued` means inbox
+admission, not delivery or acknowledgement: protocol-window/deadline drops
+remain explicit in socket statistics. `close()` seals outbound admission and
+has a reserved queue slot. Network control packets have a separate reserve,
+and timer ticks coalesce. The default outbound byte budget is 8 MiB and the
+maximum single message is 1 MiB (`sendQueueBytes`, `maximumMessageSize`).
+A fragmented message must fit the entire available send window before any
+fragment gets a sequence number or goes on the wire. A known zero peer
+window admits no new data.
+
+Set `options.maximumBandwidth` to an explicit **SRT data bytes/second** limit,
+including each packet's 16-byte SRT header and retransmissions. Control
+packets bypass this queue. The token bucket holds at most two milliseconds
+of credit plus one full packet of quantization headroom, prioritizes repairs, deduplicates queued
+copies, expires packets that miss the peer's delivery window, and bounds its
+queue. `nil` preserves application-paced behavior. Paced sockets use a 1 ms
+wake-up timer; normal protocol timers still run at their 10 ms interval.
+Scheduling jitter may reduce achieved throughput; this is an upper bound,
+not a bandwidth guarantee or adaptive congestion controller.
+
+`srt-send --max-bandwidth BYTES` enables this policy in the CLI. Statistics
+include `pacingQueued`, `pacedPacketsSent`, `pacingExpired`, and `pacingRejected`.
+`outbound.close()` drains the paced queue (or expires stale work) before
+SHUTDOWN; it does not promise acknowledgement of every queued message.
+
 ## Encryption
 
 Set `options.passphrase` on both ends: 10 to 80 bytes of UTF-8. The key
@@ -137,7 +166,11 @@ refused. A wrong passphrase, or one on only one side, refuses the connection
 with the reason on the wire, `.badSecret` or `.unsecure`, and nothing is ever
 sent in the clear instead. Keys are replaced every 2^24 packets, the new one
 announced 2^16 packets ahead (`options.keyRefreshRate`, `keyPreAnnounce`),
-and swift-srt follows a peer that refreshes on its own schedule.
+and swift-srt follows a peer that refreshes on its own schedule. New data is
+sealed when physically emitted, including when paced, and accepted receive
+packets are opened before TSBPD buffering. Key rotation cannot invalidate a
+local backlog. A custom pre-announcement window must still cover network
+loss and recovery time; AES-CTR does not authenticate payloads.
 
 ## Using it in an app
 
@@ -161,6 +194,19 @@ observable model that listens on any number of ports, calls or meets any
 number of peers, and gives each socket a renderer of its own; `SrtVideoView`
 hosts a renderer's layer in SwiftUI, AppKit or UIKit.
 
+The player feeds each renderer through one long-lived background media task.
+Sample building, rewind bookkeeping, enqueue, and playback state are serialized
+by `SrtVideoInput`; UI observation is sampled at 10 Hz rather than delivered
+per frame. The display layer is for UI layout only: applications must not
+also manipulate its `sampleBufferRenderer`. This OS 26 compatibility bridge
+follows Apple's documented [background enqueue support](https://developer.apple.com/documentation/avfoundation/avsamplebufferdisplaylayer/samplebufferrenderer).
+
+`SocketPipeline.units` is an `AccessUnitStream` with count and byte limits
+(default 256 units / 16 MiB). Dropping a compressed unit marks the next
+retained unit on that PID as following loss. An oversized incoming unit marks
+future units, not older queued ones. The sample builder's existing recovery
+policy therefore covers local overload as well as network loss.
+
 Behind the live edge, each renderer keeps the last minute of pictures
 compressed in a `RewindBuffer`, trimmed a whole keyframe group at a time so
 its oldest picture is always one a decoder can start from. That is what
@@ -171,7 +217,10 @@ keyframe to the picture it wants and shows only that one, so a scrub lands
 on the frame; stepping follows presentation order, B-frames and all; going
 live decodes the run-up out of the buffer rather than waiting for the next
 keyframe. The window and its byte cap are `SrtRenderOptions`, with the
-presentation delay and the loss policy.
+presentation delay and the loss policy. The rewind byte limit is now hard:
+if even the newest keyframe group exceeds it, the buffer discards that group
+and waits for a fresh keyframe. Limits apply per stream; they do not measure
+or cap Apple decoder allocations or total multi-stream GPU memory.
 
 ```swift
 import SwiftSrtMedia
@@ -300,6 +349,25 @@ of the test pattern in `Tests/SwiftSrtTests/Fixtures` with and without
 B-frames, where which frame is on screen is read back off the decoded
 picture. `Scripts/make-fixtures.sh` regenerates the clips;
 `Scripts/interop.sh` runs 22 cases against libsrt's `srt-live-transmit`.
+
+## ROCK interoperability
+
+The ROCK integration baseline is real **4K30 (3840×2160, 30 fps)** H.264 at a
+30 Mb/s MPEG-TS rate, generated on demand. See [the ROCK guide](Interop/rock-peer/README.md)
+for the role matrix, four-stream load run and native decoded-picture check.
+
+The [ROCK reference peer guide](Interop/rock-peer/README.md) runs the same
+Swift tools against an independent libsrt process on the WebRTC test host.
+It includes both directions, all connection roles, AES-256 key refresh,
+concurrent streams, configurable load, and bounded userspace impairments.
+The existing `Scripts/interop.sh` remains the local 22-case regression suite.
+
+Playback performance is observable through `performanceMetrics()`, which copies
+native decode/display counters into Sendable values. `framesEnqueued` counts
+submissions; `framesPresented` remains a compatibility alias, not proof of
+presentation. The [validation record](Interop/rock-peer/VALIDATION.md) and
+[performance experiments](Interop/rock-peer/PERFORMANCE.md) separate transport,
+whole-player, and isolated-media results.
 
 ## License
 

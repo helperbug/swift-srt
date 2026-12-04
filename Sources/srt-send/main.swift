@@ -31,6 +31,7 @@ struct Options {
     var localPort: UInt16 = 9300
     var streamId: String?
     var passphrase: String?
+    var maximumBandwidth: Int?
     var keyRefreshRate: UInt32?
     var keyPreAnnounce: UInt32?
     var latency: UInt32?
@@ -52,6 +53,7 @@ struct Options {
           --passphrase TEXT         encrypt with a key derived from TEXT
           --pbkeylen 16|24|32       AES key size in bytes (default: follow the listener)
           --latency MS              latency in milliseconds (default 120)
+          --max-bandwidth BYTES     pace data and retransmissions to this byte rate
           --km-refresh PACKETS      switch to a new key every PACKETS packets
           --km-preannounce PACKETS  announce the new key PACKETS ahead
                                     (default a quarter of --km-refresh)
@@ -117,6 +119,7 @@ struct Options {
             case "--bind": options.bind = value(of: flag)
             case "--streamid": options.streamId = value(of: flag)
             case "--passphrase": options.passphrase = value(of: flag)
+            case "--max-bandwidth": options.maximumBandwidth = number(of: flag)
             case "--km-refresh": options.keyRefreshRate = number(of: flag)
             case "--km-preannounce": options.keyPreAnnounce = number(of: flag)
             case "--latency": options.latency = number(of: flag)
@@ -161,6 +164,7 @@ let counters = Mutex((datagrams: 0, bytes: 0, sent: 0, overflowed: 0))
 let sockets = Mutex((opened: 0, closed: 0))
 
 nonisolated func own(_ socket: sending SrtSocket) {
+    print("ready socket \(socket.socketId)")
     outbound.withLock { $0 = socket.outbound }
     sockets.withLock { $0.opened += 1 }
     Task.detached(priority: .userInitiated) {
@@ -228,7 +232,7 @@ source.newConnectionHandler = { connection in
                 if let out = outbound.withLock({ $0 }) {
                     switch out.send(data) {
                     case .queued: counters.withLock { $0.sent += 1 }
-                    case .overflowed: counters.withLock { $0.sent += 1; $0.overflowed += 1 }
+                    case .overflowed: counters.withLock { $0.overflowed += 1 }
                     case .closed: outbound.withLock { $0 = nil }
                     }
                 }
@@ -242,6 +246,7 @@ source.start(queue: sourceQueue)
 
 /// Everything the SRT side is set up with, checked before anything is sent.
 var srtOptions = SrtOptions()
+srtOptions.maximumBandwidth = options.maximumBandwidth
 srtOptions.passphrase = options.passphrase
 srtOptions.streamId = options.streamId
 srtOptions.keyLength = options.keyLength

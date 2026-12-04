@@ -23,6 +23,10 @@ struct Launch {
     var trace: URL?
     /// Start with every stream in a grid rather than the newest alone.
     var grid = false
+    var smokeTest = false
+    var smokeSnapshot: URL?
+    var benchmarkFrames: Int?
+    var benchmarkOutput: URL?
 
     static let usage = """
         usage: srt-player [options]
@@ -41,6 +45,10 @@ struct Launch {
           --loss wait|decode        after loss, wait for a keyframe or keep decoding
           --trace FILE              write the first stream's frame timing as CSV
           --grid                    show every stream in a grid from the start
+          --benchmark-frames N      measure every 4K30 stream through N source frames
+          --benchmark-output FILE   write native decode/display metrics as JSON
+          --smoke-test              verify changing decoded pictures for 10 seconds, then exit
+          --smoke-snapshot FILE     save the last smoke-test picture as PNG
           --help                    print this
         """
 
@@ -105,6 +113,13 @@ struct Launch {
                 }
             case "--trace": launch.trace = URL(fileURLWithPath: value(of: flag))
             case "--grid": launch.grid = true
+            case "--benchmark-frames":
+                let count: Int = number(of: flag)
+                guard (60...108_000).contains(count) else { fail("benchmark frame count must be 60...108000") }
+                launch.benchmarkFrames = count
+            case "--benchmark-output": launch.benchmarkOutput = URL(fileURLWithPath: value(of: flag))
+            case "--smoke-test": launch.smokeTest = true
+            case "--smoke-snapshot": launch.smokeSnapshot = URL(fileURLWithPath: value(of: flag))
             case "--help":
                 print(usage)
                 exit(0)

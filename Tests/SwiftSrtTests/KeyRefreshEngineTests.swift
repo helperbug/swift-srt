@@ -6,6 +6,18 @@ import XCTest
 final class KeyRefreshEngineTests: XCTestCase {
 
     func testKeyMaterialRidesControlPacketsAndDataFollows() throws {
+        try exerciseKeyRefresh(latency: 0)
+    }
+
+    func testPacketsHeldForPlayoutSurviveReplacementOfBothKeySlots() throws {
+        try exerciseKeyRefresh(latency: 1000)
+    }
+
+    func testPacedBacklogRotatesKeysWhenPacketsLeave() throws {
+        try exerciseKeyRefresh(latency: 1000, paced: true)
+    }
+
+    private func exerciseKeyRefresh(latency: Int, paced: Bool = false) throws {
         let passphrase = "correct horse battery"
         let senderKeys = try SrtEncryption(passphrase: passphrase)
         let receiverKeys = try SrtEncryption.respond(toKeyMaterial: senderKeys.keyMaterial, passphrase: passphrase).get()
@@ -19,10 +31,11 @@ final class KeyRefreshEngineTests: XCTestCase {
         receiver.encryption = receiverKeys
         sender.ownInitialSequenceNumber = 100; sender.initialPacketSequenceNumber = 500
         receiver.ownInitialSequenceNumber = 500; receiver.initialPacketSequenceNumber = 100
+        if paced { sender.maximumBandwidth = 3_200 }
         for engine in [sender, receiver] {
             /// No latency, so a tick releases whatever has arrived.
-            engine.receiveLatencyMilliseconds = 0
-            engine.peerLatencyMilliseconds = 0
+            engine.receiveLatencyMilliseconds = UInt16(latency)
+            engine.peerLatencyMilliseconds = UInt16(latency)
             engine.activate(now: now)
         }
         sender.setKeyRefresh(rate: 20, preAnnounce: 5)
@@ -40,11 +53,14 @@ final class KeyRefreshEngineTests: XCTestCase {
         var requests: [Data] = [], responses: [Data] = [], keyBits: [UInt8] = [], delivered: [Data] = []
         var expected: [Data] = []
 
+        var backlog: [SrtPacket] = []
         for index in 0..<60 {
             let plain = Data("payload \(index)".utf8)
             expected.append(plain)
 
-            for packet in pump(sender, .send(plain)).sent {
+            let emitted = pump(sender, .send(plain)).sent
+            if paced { backlog += emitted; continue }
+            for packet in emitted {
                 if packet.isData {
                     keyBits.append(try XCTUnwrap(DataPacketFrame(packet.data)).encryptionFlags)
                 } else if packet.field1 & 0xFFFF_0000 == userDefined {
@@ -70,6 +86,25 @@ final class KeyRefreshEngineTests: XCTestCase {
             for reply in tick.sent { _ = pump(sender, .packet(reply)) }
             _ = pump(sender, .tick)
         }
+
+        if paced {
+            for _ in 0..<100 {
+                for packet in backlog {
+                    let arrival = pump(receiver, .packet(packet))
+                    delivered += arrival.delivered.map(\.payload)
+                    for reply in arrival.sent { _ = pump(sender, .packet(reply)) }
+                }
+                now += 10_000
+                backlog = pump(sender, .tick).sent
+            }
+            delivered += pump(receiver, .tick).delivered.map(\.payload)
+            XCTAssertEqual(delivered, expected)
+            XCTAssertEqual(sender.statistics.keyRefreshes, 2)
+            return
+        }
+
+        now += UInt32(latency) * 1_000
+        delivered += pump(receiver, .tick).delivered.map(\.payload)
 
         XCTAssertEqual(delivered, expected, "every payload opened, in order, across two key switches")
         XCTAssertEqual(requests.map { $0[3] & 0x03 }, [0b11, 0b10, 0b11, 0b01, 0b11], "both, odd alone, both, even alone, both")

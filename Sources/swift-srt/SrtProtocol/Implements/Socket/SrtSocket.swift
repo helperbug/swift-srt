@@ -45,6 +45,7 @@ public final class SrtSocket {
     /// Why the socket closed, once its last event has been processed.
     public private(set) var closeReason: SrtCloseReason?
 
+    private var drainingClose = false
     private let engine: SrtSocketContext
     private let inbox: SocketInbox
 
@@ -81,13 +82,15 @@ public final class SrtSocket {
     /// the whole event. An event waits in the stream for as long as the
     /// owner is busy, so its time is the time it is processed.
     public func process(_ event: SrtSocketEvent) -> [SrtFrame] {
+        inbox.processed(event)
         switch event {
         case .closed(let reason):
             /// A reason the engine found first is the one that matters.
             if closeReason == nil { closeReason = reason }
             return []
         case .close:
-            close()
+            if engine.hasPendingOutput { drainingClose = true }
+            else { close() }
             return []
         default:
             break
@@ -95,6 +98,8 @@ public final class SrtSocket {
 
         var frames: [SrtFrame] = []
         engine.handle(event: event, now: clock.now, header: header, send: send) { frames.append($0) }
+
+        if drainingClose, !engine.hasPendingOutput { close() }
 
         /// The engine can find the socket unusable -- a sequence jump past
         /// its whole buffer -- and then it is closed like any other.

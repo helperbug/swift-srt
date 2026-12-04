@@ -15,8 +15,8 @@ import Synchronization
 public enum SrtSendResult: Sendable, Equatable {
     /// Queued for the socket's owner to packetize and send.
     case queued
-    /// Queued, but the socket's stream was full and let its oldest event go:
-    /// the owner is not keeping up with what arrives.
+    /// Rejected without evicting earlier work: the queue count or byte budget
+    /// is exhausted, or the payload exceeds the per-message limit.
     case overflowed
     /// The socket is closed; nothing was sent.
     case closed
@@ -40,35 +40,89 @@ public enum SrtCloseReason: Sendable, Equatable {
 }
 
 final class SocketInbox: Sendable {
-
+    private struct State {
+        var dataCount = 0
+        var controlCount = 0
+        var sendBytes = 0
+        var tickPending = false
+        var closing = false
+        var finished = false
+        var dropped = 0
+    }
+    private let state = Mutex(State())
     private let continuation: AsyncStream<SrtSocketEvent>.Continuation
-    private let dropped = Atomic<Int>(0)
+    private let capacity: Int
+    private let byteCapacity: Int
+    private let maximumMessageSize: Int
+    private let controlCapacity = 256
 
-    init(_ continuation: AsyncStream<SrtSocketEvent>.Continuation) {
+    // The stream itself is unbounded, but every insertion is admitted here.
+    // At most capacity data events, 256 controls, one tick, one close and one
+    // terminal event can exist. process() releases admission before execution.
+    init(_ continuation: AsyncStream<SrtSocketEvent>.Continuation,
+         capacity: Int = 4096, byteCapacity: Int = 8 << 20,
+         maximumMessageSize: Int = 1 << 20) {
         self.continuation = continuation
+        self.capacity = capacity
+        self.byteCapacity = byteCapacity
+        self.maximumMessageSize = maximumMessageSize
     }
 
     @discardableResult
     func yield(_ event: SrtSocketEvent) -> SrtSendResult {
-        switch continuation.yield(event) {
-        case .enqueued:
+        state.withLock { state in
+            guard !state.finished else { return .closed }
+            switch event {
+            case .send(let payload):
+                guard !state.closing else { return .closed }
+                guard payload.count <= maximumMessageSize, state.dataCount < capacity,
+                      payload.count <= byteCapacity - state.sendBytes else {
+                    state.dropped += 1
+                    return .overflowed
+                }
+                state.dataCount += 1
+                state.sendBytes += payload.count
+            case .packet(let packet):
+                if packet.isData {
+                    guard state.dataCount < capacity else { state.dropped += 1; return .overflowed }
+                    state.dataCount += 1
+                } else {
+                    guard state.controlCount < controlCapacity else { state.dropped += 1; return .overflowed }
+                    state.controlCount += 1
+                }
+            case .tick:
+                guard !state.tickPending else { return .queued }
+                state.tickPending = true
+            case .close:
+                guard !state.closing else { return .closed }
+                state.closing = true
+            case .closed:
+                state.finished = true
+            }
+            if case .terminated = continuation.yield(event) { state.finished = true; return .closed }
             return .queued
-        case .dropped:
-            dropped.wrappingAdd(1, ordering: .relaxed)
-            return .overflowed
-        case .terminated:
-            return .closed
-        @unknown default:
-            return .closed
         }
     }
 
-    /// Ends the stream with its reason as the last event.
+    func processed(_ event: SrtSocketEvent) {
+        state.withLock { state in
+            switch event {
+            case .send(let payload):
+                state.dataCount = max(0, state.dataCount - 1)
+                state.sendBytes = max(0, state.sendBytes - payload.count)
+            case .packet(let packet):
+                if packet.isData { state.dataCount = max(0, state.dataCount - 1) }
+                else { state.controlCount = max(0, state.controlCount - 1) }
+            case .tick: state.tickPending = false
+            case .close, .closed: break
+            }
+        }
+    }
+
     func close(_ reason: SrtCloseReason) {
-        continuation.yield(.closed(reason))
+        yield(.closed(reason))
         continuation.finish()
     }
 
-    /// Events the stream let go of because it was full.
-    var droppedCount: Int { dropped.load(ordering: .relaxed) }
+    var droppedCount: Int { state.withLock { $0.dropped } }
 }

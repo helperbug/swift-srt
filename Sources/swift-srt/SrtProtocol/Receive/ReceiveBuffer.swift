@@ -16,6 +16,8 @@ struct ReceiveBuffer: Sendable {
         let packet: DataPacketFrame
         /// Local clock reading when the packet arrived.
         let arrival: UInt32
+        let wirePayloadBytes: Int
+        let deliverable: Bool
     }
 
     enum InsertResult: Sendable, Equatable {
@@ -79,7 +81,11 @@ struct ReceiveBuffer: Sendable {
 
     // MARK: Insert
 
-    mutating func insert(_ packet: DataPacketFrame, arrival: UInt32) -> InsertResult {
+    /// Prepare an admitted payload before holding it for TSBPD. In particular,
+    /// a crypto key may rotate while this packet waits for its delivery time.
+    /// A nil payload still occupies its sequence number and is acknowledged.
+    mutating func insert(_ packet: DataPacketFrame, arrival: UInt32,
+                         preparePayload: (DataPacketFrame) -> Data? = { $0.payload }) -> InsertResult {
 
         let sequence = packet.packetSequenceNumber
 
@@ -104,9 +110,12 @@ struct ReceiveBuffer: Sendable {
             arrivalBase = arrival
         }
 
-        entries[sequence] = Entry(packet: packet, arrival: arrival)
+        let payload = preparePayload(packet)
+        let prepared = DataPacketFrame(Data(packet.data.prefix(16)) + (payload ?? Data()))!
+        entries[sequence] = Entry(packet: prepared, arrival: arrival,
+                                  wirePayloadBytes: packet.data.count - 16, deliverable: payload != nil)
         statistics.received += 1
-        statistics.bytesReceived += packet.payload.count
+        statistics.bytesReceived += packet.data.count - 16
         if packet.retransmittedFlag {
             statistics.retransmitted += 1
         }
@@ -190,10 +199,10 @@ struct ReceiveBuffer: Sendable {
                 break
             }
 
-            delivered.append(entry.packet)
+            if entry.deliverable { delivered.append(entry.packet) }
             entries[deliveryPoint] = nil
             statistics.delivered += 1
-            statistics.bytesDelivered += entry.packet.payload.count
+            statistics.bytesDelivered += entry.wirePayloadBytes
             deliveryPoint = SrtSequence.increment(deliveryPoint)
         }
 
