@@ -10,7 +10,7 @@ import CoreMedia
 import Foundation
 
 /// What the builder does with the pictures that follow lost packets.
-public enum LossRecovery: Sendable {
+public enum LossRecovery: Sendable, Equatable {
     /// Hold back every picture until the next keyframe, so a damaged one is
     /// never shown. The picture freezes for up to one keyframe interval. A
     /// source with no periodic keyframe -- intra refresh -- never resumes
@@ -137,11 +137,38 @@ public final class VideoSampleBuilder {
         }
     }
 
+    /// What an access unit carries, read without touching any state: whether
+    /// a picture, whether one a decoder can start from, whether parameter sets.
+    public struct Description: Sendable, Equatable {
+        public var picture = false
+        public var keyframe = false
+        public var parameterSets = false
+    }
+
+    public static func describe(_ accessUnit: AccessUnit) -> Description {
+        var description = Description()
+        guard accessUnit.streamType.isVideo else { return description }
+        let classify = accessUnit.streamType == .hevc ? Self.hevc : Self.h264
+        for unit in nalUnits(in: accessUnit.data) {
+            guard let (_, nal) = classify(unit) else { continue }
+            description.picture = description.picture || nal.picture
+            description.keyframe = description.keyframe || nal.keyframe
+            description.parameterSets = description.parameterSets || nal.parameterSet
+        }
+        return description
+    }
+
     /// Feeds one access unit and returns a sample buffer when it can build one.
     ///
     /// Parameter sets are absorbed rather than emitted, and units before the
     /// first keyframe return nil, as do units that are not video.
-    public func sampleBuffer(for accessUnit: AccessUnit) throws -> CMSampleBuffer? {
+    ///
+    /// A sample built with `displaying` false is decoded and never shown:
+    /// what a seek feeds the decoder on its way from a keyframe to the
+    /// picture it wants. One built with `immediately` is shown as soon as
+    /// it is decoded, whatever the clock says: the picture a seek wants,
+    /// while the clock stands still.
+    public func sampleBuffer(for accessUnit: AccessUnit, displaying: Bool = true, immediately: Bool = false) throws -> CMSampleBuffer? {
 
         guard accessUnit.streamType.isVideo else { return nil }
 
@@ -202,7 +229,9 @@ public final class VideoSampleBuilder {
             formatDescription: formatDescription,
             presentationTimeStamp: accessUnit.presentationTimeStamp,
             decodeTimeStamp: accessUnit.decodeTimeStamp,
-            isKeyframe: keyframe
+            isKeyframe: keyframe,
+            displaying: displaying,
+            immediately: immediately
         )
     }
 
@@ -226,7 +255,9 @@ public final class VideoSampleBuilder {
                                   formatDescription: CMVideoFormatDescription,
                                   presentationTimeStamp: Int64?,
                                   decodeTimeStamp: Int64?,
-                                  isKeyframe: Bool) throws -> CMSampleBuffer {
+                                  isKeyframe: Bool,
+                                  displaying: Bool,
+                                  immediately: Bool) throws -> CMSampleBuffer {
 
         /// Every NAL unit prefixed with its big-endian 32 bit length.
         var sample = Data(capacity: pictureUnits.reduce(0) { $0 + 4 + $1.count })
@@ -251,6 +282,10 @@ public final class VideoSampleBuilder {
 
         /// A picture the decoder cannot start from.
         buffer.sampleAttachments[0][.notSync] = !isKeyframe
+        /// A picture decoded only for the ones that refer to it.
+        if !displaying { buffer.sampleAttachments[0][.doNotDisplay] = true }
+        /// A picture shown the moment it is decoded.
+        if displaying, immediately { buffer.sampleAttachments[0][.displayImmediately] = true }
 
         return buffer
     }

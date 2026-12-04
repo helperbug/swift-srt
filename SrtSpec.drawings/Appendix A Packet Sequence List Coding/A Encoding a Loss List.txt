@@ -1,0 +1,14 @@
+diagram flow
+start list: Next lost sequence number
+decision run: Consecutive numbers follow, difference of the last and first above 1?
+process single: One word, first bit 0, the sequence number
+process range: Two words, first bit 1 with a, then first bit 0 with b
+decision more: More numbers?
+end done: Loss list complete
+list -> run
+run -> single: no
+run -> range: yes
+single -> more
+range -> more
+more -> list: yes
+more -> done: no

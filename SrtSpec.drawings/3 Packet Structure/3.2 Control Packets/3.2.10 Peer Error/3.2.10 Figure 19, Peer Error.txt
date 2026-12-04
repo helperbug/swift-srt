@@ -1,0 +1,9 @@
+diagram packet
+title Figure 19, Peer Error Control Packet
+bits 32
+F is 1: 1 red
+Control Type is 8: 15 indigo
+Reserved is 0: 16 gray
+Error Code: 32 red
+Timestamp: 32 green
+Destination Socket ID: 32 purple

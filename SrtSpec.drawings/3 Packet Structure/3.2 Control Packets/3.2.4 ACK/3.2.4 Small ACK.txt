@@ -1,0 +1,13 @@
+diagram packet
+title 3.2.4 Small ACK, fields through Available Buffer Size
+bits 32
+F is 1: 1 red
+Control Type is 2: 15 indigo
+Reserved is 0: 16 gray
+Type-specific Information is 0: 32 gray
+Timestamp: 32 green
+Destination Socket ID: 32 purple
+Last Acknowledged Packet Sequence Number: 32 blue
+RTT: 32 teal
+RTT Variance: 32 teal
+Available Buffer Size: 32 mint

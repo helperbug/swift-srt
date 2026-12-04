@@ -1,0 +1,6 @@
+diagram table
+title Table 3, Handshake Extension Flags
+Bitmask : Flag : Extension blocks it announces
+0x00000001 : HSREQ : Handshake Extension Message, Extension Types 1 and 2
+0x00000002 : KMREQ : Key Material Extension, Extension Types 3 and 4
+0x00000004 : CONFIG : Stream ID, Congestion, Filter or Group, Extension Types 5 to 8

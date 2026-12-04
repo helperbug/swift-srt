@@ -1,0 +1,13 @@
+diagram table
+title 4.10 RTT Estimation Facts
+Item : Value
+Measurement : ACK departure to ACKACK arrival at the receiver
+Matching : ACK and ACKACK carry the same Acknowledgement Number, the receiver queues sent ACKs to match
+RTT smoothing : RTT is 7/8 RTT plus 1/8 rtt
+RTTVar smoothing : RTTVar is 3/4 RTTVar plus 1/4 abs(RTT minus rtt)
+Initial RTT : 100 ms
+Initial RTTVar : 50 ms
+Unit : microseconds
+Reported : in the next full ACK, the first ACK may still show 100 ms
+Sender : has no ping of its own, smooths the receiver's values with the same formulas on each ACK
+Both directions : a socket that receives updates its own RTT, usable by its sender too

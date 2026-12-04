@@ -1,0 +1,5 @@
+diagram packet
+title Figure 9, Group Membership Extension Flags
+bits 8
+zero: 7 gray
+M: 1 orange

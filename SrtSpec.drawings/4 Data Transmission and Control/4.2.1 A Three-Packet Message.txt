@@ -1,0 +1,11 @@
+diagram sequence
+title 4.2.1 A Three-Packet Message
+participant S: Sender
+participant R: Receiver
+S ->> R: DATA seq 100, Message Number 7, PP 10b first
+S ->> R: DATA seq 101, Message Number 7, PP 00b middle
+S ->> R: DATA seq 102, Message Number 7, PP 01b last
+note trailing R: message 7 waits for all three
+S ->> R: DATA seq 103, Message Number 8, PP 11b whole message
+note trailing R: one packet, one message
+note trailing R: the live streaming shape

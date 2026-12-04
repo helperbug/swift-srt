@@ -1,0 +1,17 @@
+diagram flow
+start arr: Data packet arrives at the receiver
+process delta: Record the time delta since the previous data packet
+decision probe: Part of a back-to-back probing pair?
+process cap: Minimum pair interval feeds the link capacity estimate
+process rate: Every packet feeds the receiving rate estimate
+process ack: Both ride in the full ACK every 10 ms
+process ewma: Sender smooths each new value with an EWMA
+end use: Receiving rate sets the period at the end of slow start, link capacity steers congestion avoidance
+arr -> delta
+delta -> probe
+probe -> cap: yes
+probe -> rate: no
+cap -> rate
+rate -> ack
+ack -> ewma
+ewma -> use

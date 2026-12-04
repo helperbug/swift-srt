@@ -1,0 +1,7 @@
+diagram table
+title Table 2, Handshake Encryption Field Values
+Value : Cipher Family and Key Size : KLen bytes
+0 : No encryption advertised : none
+2 : AES-128 : 16
+3 : AES-192 : 24
+4 : AES-256 : 32

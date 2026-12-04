@@ -1,0 +1,6 @@
+diagram table
+title 5.1.1 Maximum Bandwidth Modes, v set, dash ignored
+Mode : MAX_BW : INPUT_BW : OVERHEAD : Formula
+MAXBW_SET : v : dash : dash : MAX_BW as configured, 1 Gbps default for live
+INPUTBW_SET : dash : v : v : MAX_BW is INPUT_BW times (1 plus OVERHEAD over 100)
+INPUTBW_ESTIMATED : dash : dash : v : MAX_BW is EST_INPUT_BW times (1 plus OVERHEAD over 100)

@@ -1,0 +1,11 @@
+diagram state
+label: 4.5 Packet States With TSBPD
+acting Scheduled: Scheduled for sending, committed and stamped
+acting Sent: Passed to the UDP socket
+acting Received: Read from the UDP socket
+state Deliverable: Scheduled for delivery, ready for the application
+[*] -A> Scheduled: application commits the packet
+Scheduled -+> Sent: sending delay, microseconds
+Sent -+> Received: about RTT over 2
+Received -+> Deliverable: SRT latency
+Deliverable -x> [*]: application reads

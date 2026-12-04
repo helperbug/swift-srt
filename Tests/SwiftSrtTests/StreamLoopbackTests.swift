@@ -351,8 +351,23 @@ final class StreamLoopbackTests: XCTestCase {
 
         for stream in streams {
             let expected = (0..<Self.payloadCount).map { Self.payload($0, stream: stream) }
-            XCTAssertEqual(received[stream] ?? [], expected, "\(stream): every payload, once, in order", file: file, line: line)
+            let got = received[stream] ?? []
+            guard got != expected else { continue }
+            let indices = got.compactMap(Self.index(of:))
+            let seen = Set(indices)
+            let missing = (0..<Self.payloadCount).filter { !seen.contains($0) }
+            XCTFail("\(stream): \(got.count) of \(Self.payloadCount) payloads; missing \(missing), "
+                    + "\(indices.count - seen.count) duplicated, order \(indices == indices.sorted() ? "kept" : "broken")",
+                    file: file, line: line)
         }
+    }
+
+    /// The payload's index, read back from its text.
+    private static func index(of payload: Data) -> Int? {
+        guard let hash = payload.firstIndex(of: UInt8(ascii: "#")) else { return nil }
+        let rest = payload[payload.index(after: hash)...]
+        guard let space = rest.firstIndex(of: UInt8(ascii: " ")) else { return nil }
+        return Int(String(decoding: rest[..<space], as: UTF8.self))
     }
 
     /// 1316 bytes, the size of seven transport packets, that say which

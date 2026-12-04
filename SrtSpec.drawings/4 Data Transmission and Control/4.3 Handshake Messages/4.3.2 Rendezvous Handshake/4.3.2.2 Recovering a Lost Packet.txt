@@ -1,0 +1,7 @@
+diagram table
+title 4.3.2.2 Recovering From a Lost Handshake Packet
+Lost packet : Who notices : Recovery
+CONCLUSION with HSREQ : Responder keeps seeing nothing : Responder keeps sending empty CONCLUSION, Initiator resends CONCLUSION with HSREQ
+CONCLUSION with HSRSP : Initiator stays in Initiated : Initiator resends CONCLUSION with HSREQ, Responder MUST answer HSRSP every time, even after it interpreted the first
+AGREEMENT : Responder stays in Initiated : Initiator is connected and may send data, a data packet or any connected-only control packet moves the Responder to Connected
+Responder unaware of Connected : Initiator sends no more handshakes : Responder keeps sending CONCLUSION with HSRSP until any packet arrives, then the application may transmit

@@ -1,0 +1,9 @@
+diagram sequence
+title 3.2.7 Closing a Connection
+participant A: Closing peer
+participant B: Peer
+A -> B: SHUTDOWN, Control Type 5, no CIF
+note trailing B: closed by the foreign host
+note leading A: or a silence timeout ends it
+footer terminate A
+footer terminate B

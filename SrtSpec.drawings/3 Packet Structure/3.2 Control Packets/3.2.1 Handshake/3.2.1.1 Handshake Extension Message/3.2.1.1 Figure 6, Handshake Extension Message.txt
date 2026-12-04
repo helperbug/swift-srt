@@ -1,0 +1,7 @@
+diagram packet
+title Figure 6, Handshake Extension Message, Extension Type 1 or 2
+bits 32
+SRT Version: 32 blue
+SRT Flags: 32 orange
+Receiver TSBPD Delay: 16 green
+Sender TSBPD Delay: 16 green

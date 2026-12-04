@@ -1,0 +1,12 @@
+diagram table
+title 4.7 Drift Facts
+Fact : Detail
+Sources : time zone offsets, round-off, unsynchronized clocks, RTT up to 2 s on satellite links
+Rate : a few microseconds per minute, accumulating over days
+Symptom : sender or receiver buffers overflow or deplete, video quality suffers
+Reference : the leading edge of the sender's latency window against the receiver's present time
+Sampling : counted in packets, not seconds, so the sample size holds at any packet rate
+Jitter : attenuated by the large sample count
+Correction : a packet timestamp correction factor adjusts the inter-packet interval and the time base
+Reaction : slow is fine, drift only matters after many hours
+Local time : packet timestamps are offsets from the session start, the receiver maps them to its clock

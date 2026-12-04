@@ -1,0 +1,10 @@
+diagram table
+title 4.3.1.1 Induction Request, Caller to Listener
+Field : Value
+Version : 4, MUST always be 4, UDT compatibility
+Encryption Field : 0
+Extension Field : 2
+Handshake Type : INDUCTION
+SRT Socket ID : the Caller's socket ID
+SYN Cookie : 0
+Destination Socket ID in the SRT header : 0, interpreted as a connection request

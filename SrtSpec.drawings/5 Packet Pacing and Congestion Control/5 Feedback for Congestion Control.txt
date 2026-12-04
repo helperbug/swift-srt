@@ -1,0 +1,9 @@
+diagram sequence
+title 5 Feedback the Congestion Controller Sees
+participant S: Sender
+participant R: Receiver
+S ->> R: DATA
+R -> S: full ACK every 10 ms, RTT, RTTVar, buffer size, receiving rate, link capacity
+S --> R: ACKACK
+R -> S: NAK on loss
+note leading S: reacts to send, ACK, RTO, NAK

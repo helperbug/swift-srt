@@ -1,0 +1,9 @@
+diagram table
+title B.1 Stream ID Syntax Elements
+Element : Meaning
+#! : the POSIX executable specification prefix, marks the convention
+next character : the key-value format, only the colon form is defined today
+a colon after the format : comma separated key=value pairs, no nesting
+an opening brace after the format : a nested block ending in a closing brace, braces may nest
+Maximum length : 512 characters, set by the caller
+Listener : reads it on a CONCLUSION, the application accepts, rejects, selects the stream or sets the passphrase

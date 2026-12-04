@@ -1,0 +1,5 @@
+diagram table
+title 3.2.2 Two Ways to Carry Key Material
+Carrier : Where : Control Type : Subtype : When
+Handshake Extension : Extension Contents of a CONCLUSION : 0x0000 HANDSHAKE : 0x0 : connection setup, Extension Type 3 or 4
+User-Defined control packet : Control Information Field : 0x7FFF : SRT_CMD_KMREQ 3 or SRT_CMD_KMRSP 4 : KM refresh during the stream, Section 6.1.6

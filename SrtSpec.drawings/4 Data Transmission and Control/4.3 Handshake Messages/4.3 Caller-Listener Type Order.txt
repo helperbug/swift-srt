@@ -1,0 +1,7 @@
+diagram table
+title 4.3 Caller-Listener Handshake Type Order
+Step : From : To : Handshake Type : Carries
+1 : Caller : Listener : INDUCTION : Version 4, cookie 0
+2 : Listener : Caller : INDUCTION : Version 5, magic 0x4A17, the SYN cookie
+3 : Caller : Listener : CONCLUSION : the returned cookie, HSREQ, KMREQ, SID
+4 : Listener : Caller : CONCLUSION : HSRSP, KMRSP, confirms the connection

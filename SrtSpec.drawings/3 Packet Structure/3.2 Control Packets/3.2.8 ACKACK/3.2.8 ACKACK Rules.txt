@@ -1,0 +1,10 @@
+diagram table
+title 3.2.8 ACKACK Rules
+Rule : Value
+Control Type : 6, ACKACK
+Sent by : the sender, with almost no delay
+Trigger : every full ACK, never a light or small ACK
+Acknowledgement Number : copied from the full ACK being acknowledged
+CIF : none
+Receiver use : ACK departure to ACKACK arrival is the RTT sample, Section 4.10
+Also : tells the receiver to stop repeating that ACK position

@@ -1,0 +1,15 @@
+diagram flow
+start hs: STREAM flag in the Handshake Extension Message
+decision set: STREAM set?
+process buffer: Buffer mode, one continuous stream read in any size
+process message: Message mode, one send is one message with boundaries
+decision use: Use case?
+end live: Live streaming, message mode with the Section 7.1 settings
+end file: File transfer, either mode with the Section 7.2 settings
+hs -> set
+set -> buffer: 1
+set -> message: 0
+message -> use
+buffer -> use
+use -> live: live
+use -> file: file

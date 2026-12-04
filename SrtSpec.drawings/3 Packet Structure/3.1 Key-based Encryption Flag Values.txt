@@ -1,0 +1,7 @@
+diagram table
+title 3.1 Key-based Encryption Flag Values
+KK : Meaning
+00b : Payload is not encrypted
+01b : Payload encrypted with the even key
+10b : Payload encrypted with the odd key
+11b : Never on a data packet, in a KM message it means both keys are carried

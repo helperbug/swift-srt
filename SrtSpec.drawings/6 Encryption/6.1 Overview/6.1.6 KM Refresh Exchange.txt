@@ -1,0 +1,12 @@
+diagram sequence
+title 6.1.6 KM Refresh Exchange
+participant S: Sender
+participant R: Receiver
+S ->> R: DATA, KK 10b, odd key
+S -> R: KMREQ as a User-Defined control packet, Subtype 3, KK 01b, the new even key wrapped
+note trailing R: unwraps even key, keeps odd key
+R --> S: KMRSP, Subtype 4, the same KM message
+S ->> R: DATA, KK 10b, odd key, up to the 2 to the 25th packet
+S ->> R: DATA, KK 01b, even key, from the next packet on
+note span S R: both keys live 4000 packets either side of the switch, late retransmissions still decrypt
+note leading S: odd key retired 4000 packets after

@@ -1,0 +1,5 @@
+diagram packet
+title Figure 21, Single Sequence Number Coding
+bits 32
+Zero: 1 orange
+Sequence Number: 31 blue

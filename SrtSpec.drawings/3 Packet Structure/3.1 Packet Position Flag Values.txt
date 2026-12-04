@@ -1,0 +1,7 @@
+diagram table
+title 3.1 Packet Position Flag Values
+PP : Position : Meaning
+10b : first : First packet of a message
+00b : middle : A packet inside the message
+01b : last : Last packet of a message
+11b : solo : A single packet forms the whole message, the live streaming shape

@@ -1,0 +1,17 @@
+diagram packet
+title Figure 14, NAK Control Packet, loss list in the CIF
+bits 32
+F is 1: 1 red
+Control Type is 3: 15 indigo
+Reserved is 0: 16 gray
+Type-specific Information, reserved: 32 gray
+Timestamp: 32 green
+Destination Socket ID: 32 purple
+Single 0: 1 orange
+Lost packet sequence number: 31 blue
+Range 1: 1 orange
+Range of lost packets from sequence number: 31 teal
+Range end 0: 1 orange
+Up to sequence number: 31 teal
+Single 0: 1 orange
+Lost packet sequence number: 31 blue

@@ -1,0 +1,11 @@
+diagram table
+title B.2 Stream ID Standard Keys
+Key : Name : Meaning
+u : User Name : which password the listener should use, authorization name
+r : Resource Name : which stream or file is wanted, selection among many
+h : Host Name : the host part of the requested URI, somehost.com for somehost.com/videos/querry.php?vid=366
+s : Session ID : a one-shot identifier negotiated elsewhere, invalid after first use
+t : Type : stream, the default, or file or auth
+m : Mode : request, the default, or publish or bidirectional
+single letters : reserved : every other single letter key is reserved for future use
+user_ and companyname_ : custom : prefixes for user and company defined keys

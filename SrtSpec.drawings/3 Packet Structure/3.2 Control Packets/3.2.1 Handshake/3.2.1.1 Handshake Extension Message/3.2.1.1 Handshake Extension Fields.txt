@@ -1,0 +1,8 @@
+diagram table
+title 3.2.1.1 Handshake Extension Message Fields
+Field : Bits : Meaning
+SRT Version : 32 : Library version, major times 0x10000 plus minor times 0x100 plus patch
+SRT Flags : 32 : Configuration flags, Table 6
+Receiver TSBPD Delay : 16 : This party's receiver latency in milliseconds, Section 4.5
+Sender TSBPD Delay : 16 : This party's sender latency in milliseconds, Section 4.5
+Extension Type : 1 or 2 : SRT_CMD_HSREQ from the Initiator, SRT_CMD_HSRSP from the Responder

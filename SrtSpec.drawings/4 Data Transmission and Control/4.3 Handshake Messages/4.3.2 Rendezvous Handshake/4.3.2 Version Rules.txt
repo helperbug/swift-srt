@@ -1,0 +1,6 @@
+diagram table
+title 4.3.2 Rendezvous Version Rules
+Both peers : Version in WAVEAHAND : Process
+SRT : 5 and 5 : Version 5 rendezvous with the cookie contest
+one legacy UDT : the legacy side ignores Version : continues exclusively by Version 4 UDT rules
+Cookie collision : identical cookies : wait for new cookies, REJ_RDVCOOKIE when it cannot resolve

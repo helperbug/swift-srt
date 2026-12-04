@@ -1,0 +1,9 @@
+diagram timeline
+title 6.1.6 KM Refresh
+era Odd key encrypting green
+Start: Odd key encrypts, KK is 10b
+era Both keys live orange
+Announce: 2^25 minus 4000, even key wrapped and sent
+era Even key encrypting blue
+Switch: Packet 2^25, sender switches, KK is 01b
+Retire: 2^25 plus 4000, odd key decommissioned

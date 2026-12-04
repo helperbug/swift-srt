@@ -1,0 +1,12 @@
+diagram packet
+title 3.2.1.1.1 SRT Flags Word, bit 0 is on the right
+bits 32
+Reserved: 24 gray
+PACKET_FILTER: 1 orange
+STREAM: 1 orange
+REXMITFLG: 1 red
+PERIODICNAK: 1 orange
+TLPKTDROP: 1 orange
+CRYPT: 1 red
+TSBPDRCV: 1 green
+TSBPDSND: 1 green

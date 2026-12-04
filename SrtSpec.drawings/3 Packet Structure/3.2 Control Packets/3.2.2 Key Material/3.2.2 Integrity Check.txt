@@ -1,0 +1,12 @@
+diagram flow
+start wrap: Wrapped Key arrives in the KM message
+process kek: Receiver derives the KEK from its passphrase and the Salt
+process unwrap: AES key unwrap under that KEK
+decision icv: 64-bit ICV matches the key wrap template?
+end good: SEKs are valid, xSEK and oSEK as KK says
+end bad: KEK is wrong, unwrapped keys discarded
+wrap -> kek
+kek -> unwrap
+unwrap -> icv
+icv -> good: yes
+icv -> bad: no

@@ -1,0 +1,13 @@
+diagram table
+title 3.2 Who Sends What
+Packet Type : Sent by : Trigger
+HANDSHAKE : both : connection setup, Section 4.3
+KEEPALIVE : both : 1 s with no packet sent
+ACK : receiver : every 10 ms, every 64 packets for a light ACK, a skipped packet
+NAK : receiver : a sequence gap, then every NAKInterval while loss persists
+Congestion Warning : receiver : reserved, conditions not yet defined
+SHUTDOWN : either : closing the connection
+ACKACK : sender : every full ACK
+DROPREQ : sender : a requested retransmission is no longer in the buffer
+PEERERROR : receiver : a processing error such as a disk write failure, FileCC only
+User-Defined KMREQ, KMRSP : sender, receiver : KM refresh, Section 6.1.6

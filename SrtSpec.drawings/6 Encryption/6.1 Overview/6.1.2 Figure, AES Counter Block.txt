@@ -1,0 +1,6 @@
+diagram packet
+title 6.1.2 AES Counter Block, 128 bits
+bits 32
+Zeroed: 80 gray
+Packet Index, from the Packet Sequence Number: 32 blue
+Block Counter, blocks within the packet: 16 orange

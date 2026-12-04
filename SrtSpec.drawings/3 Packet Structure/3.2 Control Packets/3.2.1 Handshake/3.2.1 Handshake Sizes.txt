@@ -1,0 +1,10 @@
+diagram table
+title 3.2.1 Handshake Sizes in Bytes
+Part : Bytes : Notes
+SRT header : 16 : F, Control Type, Subtype, Type-specific Information, Timestamp, Destination Socket ID
+Fixed handshake fields : 48 : Version through Peer IP Address
+Extension block header : 4 : Extension Type and Extension Length
+HSREQ or HSRSP contents : 12 : Figure 6, Extension Length 3
+KM contents, AES-128 one key : 56 : Figure 10, Extension Length 14
+Stream ID contents : up to 512 : zero padded to a multiple of 4
+Group Membership contents : 8 : Figure 8, Extension Length 2

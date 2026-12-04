@@ -1,0 +1,9 @@
+diagram state
+label: 4.3.2.1 Serial Flow, Alice
+acting Waving: Sends WAVEAHAND
+acting Fine: Sends CONCLUSION with HSREQ or HSRSP
+state Connected
+[*] -A> Waving: connect
+Waving -+> Fine: Bob's CONCLUSION arrives, cookie contest sets the role
+Fine -+> Connected: CONCLUSION with HSRSP arrives, send AGREEMENT, as Initiator
+Fine -+> Connected: AGREEMENT arrives, send nothing, as Responder

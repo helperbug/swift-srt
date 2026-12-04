@@ -1,0 +1,10 @@
+diagram table
+title 3.2.3 Keep-Alive Rules
+Rule : Value
+Control Type : 1, KEEPALIVE
+Trigger : a timeout since the last packet sent, control or data
+Default timeout : 1 second
+Purpose : tell the peer to keep the connection open during silence
+CIF : none
+Reserved field : 16 bits, 0
+Type-specific Information : reserved for future definition

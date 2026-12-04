@@ -5,13 +5,22 @@
 //  Owns the display layer and the codec state that feeds it. Everything here
 //  runs on the main actor; the transport hands over plain access units.
 //
+//  Live, the renderer follows the stream: each picture is enqueued as it
+//  arrives and the presentation clock is slaved to the source. Behind live,
+//  it plays out of its rewind buffer instead: paused on one picture, stepped
+//  a picture at a time, scrubbed to any picture of the last minute, or run
+//  at a rate of its own until it catches the live edge up.
+//
 
 #if !os(watchOS)
 
 import AVFoundation
+import CoreImage
 import CoreMedia
 import Foundation
+import ImageIO
 import Observation
+import UniformTypeIdentifiers
 
 @MainActor
 @Observable
@@ -30,9 +39,52 @@ public final class SrtVideoRenderer {
         case failed(String)
     }
 
+    /// Where the picture comes from.
+    public enum Playback: Sendable, Equatable {
+        /// Following the stream as it arrives.
+        case live
+        /// Holding one picture; the rewind buffer goes on filling.
+        case paused
+        /// Playing out of the rewind buffer, behind the live edge, at `rate`.
+        case timeshift(rate: Double)
+    }
+
+    /// The rewind buffer and the playhead at one moment, in seconds of the
+    /// stream's own clock. Read it when drawing; nothing announces a change
+    /// of position, so a timeline view reads it on a timer.
+    public struct Timeline: Sendable, Equatable {
+        /// The oldest picture that can be shown.
+        public var start: Double
+        /// The newest picture received: the live edge.
+        public var end: Double
+        /// What the clock is at: the picture on screen.
+        public var position: Double
+        /// How far back the buffer is allowed to reach.
+        public var window: Double
+        public var playback: Playback
+
+        /// Seconds from the picture shown to the live edge; 0 when live.
+        public var behindLive: Double { max(0, end - position) }
+        public var isLive: Bool { playback == .live }
+        /// Playing or following; not holding one picture.
+        public var isPlaying: Bool { playback != .paused }
+        /// The rate, 1 at live, 0 while paused.
+        public var rate: Double {
+            switch playback {
+            case .live: return 1
+            case .paused: return 0
+            case .timeshift(let rate): return rate
+            }
+        }
+    }
+
     public private(set) var state: State = .idle
+    /// Live, holding one picture, or playing out of the buffer at a rate.
+    public private(set) var playback: Playback = .live
     /// The size of the picture, once the first keyframe has described it.
     public private(set) var videoSize: CGSize?
+    /// The codec of the pictures seen last.
+    public var codec: ElementaryStreamType? { builder.codec }
 
     @ObservationIgnored public let layer = AVSampleBufferDisplayLayer()
     @ObservationIgnored private let renderer: AVSampleBufferVideoRenderer
@@ -42,15 +94,13 @@ public final class SrtVideoRenderer {
     @ObservationIgnored private let timebase: CMTimebase
 
     @ObservationIgnored private let builder: VideoSampleBuilder
+    @ObservationIgnored public let options: SrtRenderOptions
 
-    /// How far behind the stream the presentation clock runs. Frames sit in
-    /// the renderer's queue for this long, so arrival jitter never reaches the
-    /// screen. Zero presents each frame on its own deadline and every hiccup
-    /// shows.
+    /// The last minute of pictures, for pause, step and scrub.
+    @ObservationIgnored public private(set) var rewind: RewindBuffer
+
+    /// How far behind the stream the presentation clock runs.
     @ObservationIgnored public let presentationDelay: CMTime
-
-    /// A backwards jump larger than this is a new timeline, not jitter.
-    @ObservationIgnored private let discontinuityThreshold = CMTime(value: 1, timescale: 1)
 
     /// If the queue gets this far ahead of the delay, the source is running
     /// faster than our clock and latency would grow without bound. Re-anchor.
@@ -61,11 +111,28 @@ public final class SrtVideoRenderer {
     /// invisible where a re-anchor would be a visible skip.
     @ObservationIgnored private let maximumRateNudge = 0.01
     @ObservationIgnored private let slavingDeadbandMs = 40.0
-    @ObservationIgnored private(set) var clockRate = 1.0
+    @ObservationIgnored public private(set) var clockRate = 1.0
+
+    /// The rates a player offers behind live.
+    public static let rates: [Double] = [0.25, 0.5, 1, 2, 4]
+    /// The rate timeshift plays at: kept across a pause, set by `setRate`.
+    @ObservationIgnored public private(set) var rate = 1.0
 
     @ObservationIgnored private var anchored = false
-    @ObservationIgnored private var lastPresentationTime = CMTime.invalid
     @ObservationIgnored private var lastEnqueue: ContinuousClock.Instant?
+
+    /// The ordinal of the last buffer entry handed to the sample builder since
+    /// the decoder was last flushed, and the one to hand it next when playing
+    /// out of the buffer. Entries between what is on screen and `fedThrough`
+    /// are queued in the layer, every one of them to be shown.
+    @ObservationIgnored private var fedThrough: Int?
+    @ObservationIgnored private var cursor: Int?
+    /// The layer has been asked to call back when it wants more.
+    @ObservationIgnored private var requesting = false
+    /// Waiting for the clock to reach the live edge at more than real time.
+    @ObservationIgnored private var catchingUp: Task<Void, Never>?
+    /// The rewind buffer's timeline generation last seen.
+    @ObservationIgnored private var generation = 0
 
     /// Playing with nothing enqueued for this long is stalled.
     @ObservationIgnored private let stallAfter = Duration.seconds(2)
@@ -73,18 +140,23 @@ public final class SrtVideoRenderer {
     @ObservationIgnored private let processStart = ContinuousClock.now
 
     public private(set) var framesPresented = 0
+    /// Pictures decoded on the way to one that was shown: a seek's run-up.
+    public private(set) var framesDecodedOnly = 0
     public private(set) var framesLate = 0
     public private(set) var framesNotReady = 0
     /// Units the sample builder could not turn into a sample.
     public private(set) var framesRejected = 0
     public private(set) var discontinuities = 0
     public private(set) var reanchors = 0
+    public private(set) var seeks = 0
     public private(set) var slackMs = RunningStats()
     public private(set) var intervalMs = RunningStats()
 
-    public init(presentationDelayMs: Int = 150, lossRecovery: LossRecovery = .waitForKeyframe, traceURL: URL? = nil) {
-        presentationDelay = CMTime(value: CMTimeValue(presentationDelayMs), timescale: 1000)
-        builder = VideoSampleBuilder(lossRecovery: lossRecovery)
+    public init(options: SrtRenderOptions = SrtRenderOptions(), traceURL: URL? = nil) {
+        self.options = options
+        presentationDelay = CMTime(value: CMTimeValue(options.presentationDelay.wholeMilliseconds), timescale: 1000)
+        builder = VideoSampleBuilder(lossRecovery: options.lossRecovery)
+        rewind = RewindBuffer(window: options.rewindWindow, capacity: options.rewindCapacity)
         renderer = layer.sampleBufferRenderer
 
         var created: CMTimebase?
@@ -107,28 +179,54 @@ public final class SrtVideoRenderer {
         }
     }
 
-    /// Builds the sample here, next to the layer that decodes it, so the buffer
-    /// never has to cross an isolation boundary. Units that are not video
-    /// are ignored.
+    public convenience init(presentationDelayMs: Int, lossRecovery: LossRecovery = .waitForKeyframe, traceURL: URL? = nil) {
+        self.init(options: SrtRenderOptions(presentationDelay: .milliseconds(presentationDelayMs), lossRecovery: lossRecovery),
+                  traceURL: traceURL)
+    }
+
+    // MARK: Live
+
+    /// Takes one unit from the stream: into the rewind buffer, and on to the
+    /// decoder when following live. Units that are not video are ignored.
+    /// The sample is built here, next to the layer that decodes it, so the
+    /// buffer never has to cross an isolation boundary.
     public func render(_ unit: AccessUnit) {
 
         guard unit.streamType.isVideo else { return }
 
-        /// A decoder that failed is flushed, and so is one whose timeline went
-        /// backwards: a loop, a source restart, a new encoder. Either way it has
-        /// nothing left to predict from, so the next picture must be a keyframe,
-        /// and the timeline anchors on it.
+        /// A decoder that failed is flushed: it has nothing left to predict
+        /// from, so the next picture must be a keyframe.
         if renderer.status == .failed {
             set(.failed(renderer.error.map { "\($0.localizedDescription)" } ?? "the decoder failed"))
             restart()
         }
-        if anchored, lastPresentationTime.isValid, let pts = unit.presentationTimeStamp,
-           CMTimeCompare(CMTimeSubtract(lastPresentationTime, CMTime(value: pts, timescale: VideoSampleBuilder.timescale)),
-                         discontinuityThreshold) > 0 {
-            restart()
+
+        let entry = rewind.append(unit)
+
+        /// The timeline went backwards -- a loop, a source restart, a new
+        /// encoder -- and the buffer started over. So does the picture: the
+        /// next keyframe anchors a new timeline, live.
+        if rewind.generation != generation {
+            generation = rewind.generation
             discontinuities += 1
+            restart()
+            playback = .live
+            CMTimebaseSetRate(timebase, rate: 1.0)
+            clockRate = 1.0
         }
 
+        switch playback {
+        case .live:
+            renderLive(unit, entry: entry)
+        case .paused:
+            /// Held; the buffer has it for later.
+            break
+        case .timeshift:
+            pump()
+        }
+    }
+
+    private func renderLive(_ unit: AccessUnit, entry: RewindBuffer.Entry?) {
         let built: CMSampleBuffer?
         do {
             built = try builder.sampleBuffer(for: unit)
@@ -137,17 +235,17 @@ public final class SrtVideoRenderer {
             set(.failed("\(error)"))
             return
         }
+        if let entry {
+            fedThrough = entry.ordinal
+            cursor = entry.ordinal + 1
+        }
 
         guard let sample = built else {
             if state != .playing { set(.waitingForKeyframe) }
             return
         }
 
-        if let format = sample.formatDescription {
-            let dimensions = format.dimensions
-            let size = CGSize(width: Int(dimensions.width), height: Int(dimensions.height))
-            if videoSize != size { videoSize = size }
-        }
+        noteSize(of: sample)
 
         let now = ContinuousClock.now
         let presentationTime = CMSampleBufferGetPresentationTimeStamp(sample)
@@ -156,6 +254,7 @@ public final class SrtVideoRenderer {
             anchored = true
             CMTimebaseSetTime(timebase, time: CMTimeSubtract(presentationTime, presentationDelay))
             CMTimebaseSetRate(timebase, rate: 1.0)
+            clockRate = 1.0
         }
 
         let clock = CMTimebaseGetTime(timebase)
@@ -204,32 +303,381 @@ public final class SrtVideoRenderer {
 
         renderer.enqueue(sample)
         framesPresented += 1
-        lastPresentationTime = presentationTime
         set(.playing)
     }
+
+    // MARK: Behind live
+
+    /// Holds the picture the clock is on. The stream goes on into the
+    /// rewind buffer; `play` carries on from here, `goLive` catches up.
+    ///
+    /// The picture is shown again rather than left: the layer hands the
+    /// display the next picture a little ahead of the clock, and a stopped
+    /// clock cannot take it back, so the screen could be one picture past
+    /// the playhead. Showing the playhead's picture settles it.
+    public func pause() {
+        guard let shown = hold() else { return }
+        show(shown, resuming: nil)
+    }
+
+    /// Stops the clock and sits it on the picture at or before it, which
+    /// it says; nil when there is nothing to hold.
+    @discardableResult
+    private func hold() -> RewindBuffer.Entry? {
+        guard anchored, playback != .paused else { return nil }
+        stopRequesting()
+        CMTimebaseSetRate(timebase, rate: 0)
+        clockRate = 0
+        playback = .paused
+        guard let shown = rewind.picture(atOrBefore: currentTicks) else { return nil }
+        CMTimebaseSetTime(timebase, time: CMTime(value: shown.time, timescale: VideoSampleBuilder.timescale))
+        return shown
+    }
+
+    /// Carries on from the picture on screen, at the chosen rate, out of
+    /// the rewind buffer. From the live edge itself it simply goes live.
+    public func play() {
+        guard anchored, playback == .paused else { return }
+        if let cursor, rewind.entry(ordinal: cursor) == nil, let end = rewind.endTime,
+           end - currentTicks <= delayTicks {
+            goLive()
+            return
+        }
+        CMTimebaseSetRate(timebase, rate: rate)
+        clockRate = rate
+        playback = .timeshift(rate: rate)
+        pump()
+    }
+
+    /// Pauses when playing, plays when paused.
+    public func togglePlayback() {
+        if playback == .paused { play() } else { pause() }
+    }
+
+    /// Sets the rate behind live, 0.25 to 4. At live it takes effect at
+    /// once, which leaves the live edge; paused, it takes effect on `play`.
+    /// Faster than real time reaches the live edge, and playback goes live
+    /// at 1 when it does.
+    public func setRate(_ wanted: Double) {
+        rate = min(max(wanted, 0.25), 4)
+        switch playback {
+        case .paused:
+            break
+        case .timeshift:
+            CMTimebaseSetRate(timebase, rate: rate)
+            clockRate = rate
+            playback = .timeshift(rate: rate)
+            pump()
+        case .live:
+            guard anchored, rate != 1 else { return }
+            CMTimebaseSetRate(timebase, rate: rate)
+            clockRate = rate
+            playback = .timeshift(rate: rate)
+            pump()
+        }
+    }
+
+    /// Shows the picture at `seconds` of the stream's clock, the nearest one
+    /// at or before it, within what the buffer holds. Playing, it goes on
+    /// playing from there; paused, it stays on that picture.
+    public func seek(to seconds: Double) {
+        let ticks = Int64((seconds * 90_000).rounded())
+        guard anchored, let target = rewind.picture(atOrBefore: ticks) ?? rewind.picture(after: ticks) else { return }
+        show(target, resuming: resumeRate)
+    }
+
+    /// Moves `seconds` from the playhead, and goes live when that reaches the
+    /// live edge.
+    public func skip(by seconds: Double) {
+        guard anchored, let start = rewind.startTime, let end = rewind.endTime else { return }
+        let target = currentTicks + Int64((seconds * 90_000).rounded())
+        if seconds > 0, target >= end - delayTicks {
+            goLive()
+        } else {
+            seek(to: Double(min(max(target, start), end)) / 90_000)
+        }
+    }
+
+    /// Pauses and shows the next picture, or the one before, in the order
+    /// they are presented.
+    public func step(_ direction: StepDirection) {
+        guard anchored else { return }
+        hold()
+        let clock = currentTicks
+        let target = direction == .forward ? rewind.picture(after: clock) : rewind.picture(before: clock)
+        guard let target else { return }
+        show(target, resuming: nil)
+    }
+
+    public enum StepDirection: Sendable {
+        case backward, forward
+    }
+
+    /// Back to the live edge: the newest picture, with the presentation
+    /// delay ahead of it, from whatever is on screen now. No keyframe is
+    /// waited for; the run-up is decoded out of the buffer.
+    public func goLive() {
+        guard playback != .live else { return }
+        stopRequesting()
+        guard let last = rewind.last, let end = rewind.endTime, let keyframe = rewind.keyframe(atOrBefore: last.ordinal) else {
+            restart()
+            playback = .live
+            CMTimebaseSetRate(timebase, rate: 1.0)
+            clockRate = 1.0
+            return
+        }
+        let clock = end - delayTicks
+        CMTimebaseSetRate(timebase, rate: 0)
+        CMTimebaseSetTime(timebase, time: CMTime(value: clock, timescale: VideoSampleBuilder.timescale))
+
+        let start: Int
+        if let fedThrough, fedThrough >= keyframe.ordinal {
+            start = fedThrough + 1
+        } else {
+            flush()
+            start = keyframe.ordinal
+        }
+        for entry in rewind.entries(from: start, through: last.ordinal) {
+            feed(entry, displaying: entry.time >= clock)
+        }
+        fedThrough = last.ordinal
+        cursor = last.ordinal + 1
+        anchored = true
+        seeks += 1
+        CMTimebaseSetRate(timebase, rate: 1.0)
+        clockRate = 1.0
+        playback = .live
+    }
+
+    /// The rate to carry on at after a seek: none when paused.
+    private var resumeRate: Double? {
+        switch playback {
+        case .paused: return nil
+        case .live: return 1
+        case .timeshift(let rate): return rate
+        }
+    }
+
+    /// Puts `target` on screen with the least decoding that gets there, then
+    /// holds it, or carries on from it at `resuming`.
+    ///
+    /// The clock is stopped and moved to the target first. A target further
+    /// on in the keyframe group the decoder is in is reached by decoding on
+    /// from where it is; anything else starts again at the target's
+    /// keyframe. Every picture on the way is decoded and not shown, and the
+    /// target is shown the moment it is decoded rather than when the clock
+    /// says: a stopped clock says nothing, and a picture that is merely
+    /// late can be dropped on the way.
+    private func show(_ target: RewindBuffer.Entry, resuming: Double?) {
+        stopRequesting()
+        CMTimebaseSetRate(timebase, rate: 0)
+        CMTimebaseSetTime(timebase, time: CMTime(value: target.time, timescale: VideoSampleBuilder.timescale))
+        seeks += 1
+
+        if let keyframe = rewind.keyframe(atOrBefore: target.ordinal) {
+            let start: Int
+            if let fedThrough, fedThrough >= keyframe.ordinal, fedThrough < target.ordinal {
+                start = fedThrough + 1
+            } else {
+                flush()
+                start = keyframe.ordinal
+            }
+            for entry in rewind.entries(from: start, through: target.ordinal) {
+                feed(entry, displaying: entry.ordinal == target.ordinal, immediately: entry.ordinal == target.ordinal)
+            }
+            fedThrough = target.ordinal
+            cursor = target.ordinal + 1
+        }
+
+        if let resuming {
+            rate = resuming
+            CMTimebaseSetRate(timebase, rate: resuming)
+            clockRate = resuming
+            playback = .timeshift(rate: resuming)
+            pump()
+        } else {
+            clockRate = 0
+            playback = .paused
+        }
+    }
+
+    /// Hands the layer what it has room for, out of the buffer from the
+    /// cursor on, and asks to be called back when it has room again. Caught
+    /// up with the live edge at more than real time, playback goes live.
+    private func pump() {
+        guard case .timeshift(let rate) = playback, var next = cursor else { return }
+        while renderer.isReadyForMoreMediaData {
+            guard let entry = rewind.entry(ordinal: next) else {
+                if let first = rewind.first, next < first.ordinal {
+                    /// Fell off the back of the buffer: start again at its oldest picture.
+                    show(first, resuming: rate)
+                    return
+                }
+                cursor = next
+                stopRequesting()
+                if rate > 1 { catchUp(at: rate) }
+                return
+            }
+            feed(entry, displaying: true)
+            fedThrough = entry.ordinal
+            next += 1
+        }
+        cursor = next
+        request()
+    }
+
+    /// Everything buffered is queued, and the clock is still short of the
+    /// live edge: when it gets there, go live. Until then more may arrive.
+    private func catchUp(at rate: Double) {
+        catchingUp?.cancel()
+        guard let end = rewind.endTime else { return }
+        let remaining = max(0, Double(end - delayTicks - currentTicks) / 90_000) / rate
+        catchingUp = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(remaining))
+            guard !Task.isCancelled, let self, case .timeshift(let rate) = self.playback, rate > 1,
+                  let end = self.rewind.endTime else { return }
+            if end - self.currentTicks <= self.delayTicks { self.goLive() } else { self.catchUp(at: rate) }
+        }
+    }
+
+    private func request() {
+        guard !requesting else { return }
+        requesting = true
+        renderer.requestMediaDataWhenReady(on: .main) { [weak self] in
+            MainActor.assumeIsolated { self?.pump() }
+        }
+    }
+
+    private func stopRequesting() {
+        catchingUp?.cancel()
+        catchingUp = nil
+        guard requesting else { return }
+        renderer.stopRequestingMediaData()
+        requesting = false
+    }
+
+    /// One buffer entry into the decoder, to be shown or not.
+    @discardableResult
+    private func feed(_ entry: RewindBuffer.Entry, displaying: Bool, immediately: Bool = false) -> Bool {
+        let sample: CMSampleBuffer?
+        do {
+            sample = try builder.sampleBuffer(for: entry.unit, displaying: displaying, immediately: immediately)
+        } catch {
+            framesRejected += 1
+            set(.failed("\(error)"))
+            return false
+        }
+        guard let sample else { return false }
+        noteSize(of: sample)
+        renderer.enqueue(sample)
+        if displaying {
+            framesPresented += 1
+            lastEnqueue = .now
+            set(.playing)
+        } else {
+            framesDecodedOnly += 1
+        }
+        return true
+    }
+
+    // MARK: Position
+
+    /// The clock in 90 kHz ticks.
+    private var currentTicks: Int64 {
+        CMTimeConvertScale(CMTimebaseGetTime(timebase), timescale: VideoSampleBuilder.timescale, method: .roundHalfAwayFromZero).value
+    }
+
+    private var delayTicks: Int64 {
+        CMTimeConvertScale(presentationDelay, timescale: VideoSampleBuilder.timescale, method: .roundHalfAwayFromZero).value
+    }
+
+    /// The stream's clock at the playhead, in seconds, once anchored.
+    public var currentTime: Double? {
+        anchored ? Double(currentTicks) / 90_000 : nil
+    }
+
+    /// Where the playhead is against the buffer, or nil before the first
+    /// picture.
+    public var timeline: Timeline? {
+        guard anchored, let start = rewind.startTime, let end = rewind.endTime else { return nil }
+        let window = options.rewindWindow
+        return Timeline(start: Double(start) / 90_000,
+                        end: Double(end) / 90_000,
+                        position: Double(currentTicks) / 90_000,
+                        window: Double(window.components.seconds) + Double(window.components.attoseconds) / 1e18,
+                        playback: playback)
+    }
+
+    // MARK: Snapshot
+
+    private static let imageContext = CIContext()
+
+    /// The picture on screen, as displayed. The layer only hands it over
+    /// while the clock stands still, so the clock is held for the copy.
+    public func snapshot() -> CGImage? {
+        let running = CMTimebaseGetRate(timebase)
+        if running != 0 { CMTimebaseSetRate(timebase, rate: 0) }
+        defer { if running != 0 { CMTimebaseSetRate(timebase, rate: running) } }
+        guard let pixelBuffer = renderer.displayedPixelBuffer() else { return nil }
+        let image = CIImage(cvPixelBuffer: pixelBuffer)
+        return Self.imageContext.createCGImage(image, from: image.extent)
+    }
+
+    /// The picture on screen as a PNG file's bytes.
+    public func snapshotPNG() -> Data? {
+        guard let image = snapshot() else { return nil }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+
+    // MARK: Lifecycle
 
     /// The stream is over: the picture is cleared and the renderer is ready
     /// for another stream.
     public func streamEnded() {
+        stopRequesting()
         renderer.flush(removingDisplayedImage: true, completionHandler: nil)
         builder.requireKeyframe()
+        rewind.removeAll()
         anchored = false
-        lastPresentationTime = .invalid
+        fedThrough = nil
+        cursor = nil
         lastEnqueue = nil
+        playback = .live
+        CMTimebaseSetRate(timebase, rate: 1.0)
+        clockRate = 1.0
         set(.idle)
     }
 
     /// Marks a picture that has stopped moving. Call it now and then, say
     /// once a second; playing resumes with the next picture.
     public func checkStalled() {
-        guard state == .playing, let lastEnqueue, ContinuousClock.now - lastEnqueue > stallAfter else { return }
+        guard state == .playing, playback == .live, let lastEnqueue, ContinuousClock.now - lastEnqueue > stallAfter else { return }
         set(.stalled)
     }
 
-    private func restart() {
+    /// Drops what the layer has queued; the decoder starts over at the next
+    /// keyframe it is handed.
+    private func flush() {
         renderer.flush()
         builder.requireKeyframe()
+        fedThrough = nil
+    }
+
+    private func restart() {
+        stopRequesting()
+        flush()
         anchored = false
+        cursor = nil
+    }
+
+    private func noteSize(of sample: CMSampleBuffer) {
+        guard let format = sample.formatDescription else { return }
+        let dimensions = format.dimensions
+        let size = CGSize(width: Int(dimensions.width), height: Int(dimensions.height))
+        if videoSize != size { videoSize = size }
     }
 
     /// Observers hear of a change, not of every frame.
@@ -238,8 +686,9 @@ public final class SrtVideoRenderer {
     }
 
     public var summary: String {
-        String(format: "frames %d  late %d  notReady %d  rejected %d  discontinuities %d  reanchors %d  rate %.3f",
-               framesPresented, framesLate, framesNotReady, framesRejected, discontinuities, reanchors, clockRate)
+        String(format: "frames %d  late %d  notReady %d  rejected %d  discontinuities %d  reanchors %d  seeks %d  rate %.3f  rewind %.1fs/%dMB",
+               framesPresented, framesLate, framesNotReady, framesRejected, discontinuities, reanchors, seeks, clockRate,
+               Double(rewind.duration.components.seconds) + Double(rewind.duration.components.attoseconds) / 1e18, rewind.bytes >> 20)
     }
 }
 

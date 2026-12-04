@@ -1,0 +1,12 @@
+diagram table
+title 4.2 Message Mode and Buffer Mode
+Property : Message mode : Buffer mode
+STREAM flag : 0 : 1
+Sequence numbers : every packet has its own : every packet has its own
+Message Number : shared by the packets of one message : not meaningful
+PP flags : 10b first, 00b middle, 01b last, 11b whole : not meaningful
+Read unit : a whole message, never a partial one : any size portion of the stream
+Size limit : the message must fit the sender and receiver buffers : none beyond the buffers
+Order Flag : 1 in order, 0 complete messages first : not used
+Default for : live streaming : UDT style file transfer
+Origin : UDT : UDT

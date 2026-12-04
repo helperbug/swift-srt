@@ -1,0 +1,13 @@
+diagram table
+title Table 1, SRT Control Packet Types
+Packet Type : Control Type : Subtype : Section
+HANDSHAKE : 0x0000 : 0x0 : 3.2.1
+KEEPALIVE : 0x0001 : 0x0 : 3.2.3
+ACK : 0x0002 : 0x0 : 3.2.4
+NAK, Loss Report : 0x0003 : 0x0 : 3.2.5
+Congestion Warning : 0x0004 : 0x0 : 3.2.6
+SHUTDOWN : 0x0005 : 0x0 : 3.2.7
+ACKACK : 0x0006 : 0x0 : 3.2.8
+DROPREQ : 0x0007 : 0x0 : 3.2.9
+PEERERROR : 0x0008 : 0x0 : 3.2.10
+User-Defined Type : 0x7FFF : any : KM refresh uses Subtype 3 and 4, Section 3.2.2

@@ -1,0 +1,19 @@
+diagram table
+title 3.2.2 Key Material Header Values
+Field : Bits : Value : Meaning
+S : 1 : 0 : Reserved
+V : 3 : 1 : KM message version, 1 is the initial version
+PT : 4 : 2 : Packet Type, 2 is a Keying Material Message
+Sign : 16 : 0x2029 : HAI as a PnP Vendor ID, big endian
+Resv1 : 6 : 0 : Reserved for flag extension
+KK : 2 : 01b, 10b or 11b : Which SEKs are present, 00b is an invalid extension
+KEKI : 32 : 0 : KEK index, 0 is the stream default, 1 to 255 reserved for manually indexed keys
+Cipher : 8 : 2 : 0 none or KEKI indexed, 2 AES-CTR
+Auth : 8 : 0 : Message authentication, 0 none or KEKI indexed
+SE : 8 : 2 : Stream encapsulation, 0 unspecified, 1 MPEG-TS/UDP, 2 MPEG-TS/SRT
+Resv2 : 8 : 0 : Reserved
+Resv3 : 16 : 0 : Reserved
+SLen/4 : 8 : 4 : Salt bytes over 4, 0 if no salt, 128 bits is the only defined length
+KLen/4 : 8 : 4, 6 or 8 : SEK bytes over 4, one key's size, MUST match Table 2
+Salt : SLen times 8 : random : Complements the keying material
+Wrap : 64 plus n times KLen times 8 : AES key wrap : n is (KK plus 1) over 2, (n times KLen) plus 8 bytes

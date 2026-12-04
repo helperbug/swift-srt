@@ -1,0 +1,6 @@
+diagram table
+title 5.2.1.3 Which Estimate Is Used When
+Estimate : Unit : Measured from : Used
+Receiving rate : packets or bytes per second : every data packet : only at the end of slow start, the reference maximum speed
+Link capacity : packets per second : probing packet pairs sent back to back : all the time in congestion avoidance
+Loss ratio : percent : NAKs at the sender : the 2 percent tolerance on a NAK

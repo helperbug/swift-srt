@@ -1,0 +1,9 @@
+diagram table
+title 6.1.5 Who Decides What
+Item : Decided by : Learned by the other side from
+SEK : initiator, random : the wrapped key in the KM message
+Salt : initiator, random : the KM message
+KLen : initiator, configured : the KM message
+Cipher : initiator : the KM message, matches the handshake Encryption Field
+KEK : both, from the passphrase : computed, never sent
+Passphrase : pre-shared : never sent

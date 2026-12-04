@@ -1,0 +1,7 @@
+diagram table
+title 3.2.5 Loss List for Packets 1001, 1005 to 1010 and 1013
+CIF word : First bit : Sequence number : Meaning
+1 : 0 : 1001 : single lost packet
+2 : 1 : 1005 : start of a range
+3 : 0 : 1010 : end of the range, inclusive
+4 : 0 : 1013 : single lost packet

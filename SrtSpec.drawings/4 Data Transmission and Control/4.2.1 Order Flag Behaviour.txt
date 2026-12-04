@@ -1,0 +1,5 @@
+diagram table
+title 4.2.1 Order Flag Behaviour
+Order Flag : Reading rule : Live streaming
+1 : messages are read strictly in sequence : not used
+0 : a complete message may be read before an earlier one that is still missing packets : set to 0 and ignored, TSBPD orders by timestamp

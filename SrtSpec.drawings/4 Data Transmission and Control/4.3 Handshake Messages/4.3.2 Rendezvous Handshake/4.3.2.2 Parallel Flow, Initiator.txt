@@ -1,0 +1,13 @@
+diagram state
+label: 4.3.2.2 Parallel Flow, Initiator
+acting Waving: Sends WAVEAHAND
+acting Attention: Sends CONCLUSION with HSREQ
+acting Initiated: Keeps sending CONCLUSION with HSREQ
+state Connected
+[*] -A> Waving: connect
+Waving -+> Attention: WAVEAHAND received, send CONCLUSION with HSREQ
+Attention -+> Initiated: CONCLUSION with no extensions, keep sending HSREQ
+Attention -+> Connected: CONCLUSION with HSRSP, send AGREEMENT
+Initiated -A> Initiated: CONCLUSION with no extensions, stay and resend HSREQ
+Initiated -+> Connected: CONCLUSION with HSRSP, send AGREEMENT
+Connected -A> Connected: a late CONCLUSION, answer AGREEMENT once more

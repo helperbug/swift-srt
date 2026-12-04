@@ -1,0 +1,14 @@
+diagram flow
+start km: KMREQ arrives at the Responder
+process kek: KEK from the passphrase, the Salt and KLen in the KM
+decision ok: Unwrap matches the padding template?
+process yes: Return the same KM message as KMRSP
+end dec: Encrypted packets are decrypted
+process no: No matching KMRSP
+end lost: Every encrypted packet arrives and is dropped undecrypted
+km -> kek
+kek -> ok
+ok -> yes: yes
+ok -> no: no
+yes -> dec
+no -> lost

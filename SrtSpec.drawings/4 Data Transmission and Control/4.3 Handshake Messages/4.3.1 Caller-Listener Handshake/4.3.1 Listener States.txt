@@ -1,0 +1,15 @@
+diagram state
+label: 4.3.1 Listener Handshake States
+state Listening: Bound and waiting
+acting Responding: INDUCTION reply with a cookie
+state Inducted: Cookie issued, nothing allocated
+acting Concluding: Checking cookie, passphrase, parameters
+state Active: Connected
+state Failed
+[*] -A> Listening: BIND
+Listening -A> Responding: INDUCTION arrives
+Responding -+> Inducted: cookie returned
+Inducted -A> Concluding: CONCLUSION arrives with a matching cookie
+Concluding -+> Active: CONCLUSION with HSRSP sent
+Concluding --> Failed: bad cookie, wrong passphrase or unacceptable parameters, Table 7 code sent
+Active -x> [*]: SHUTDOWN

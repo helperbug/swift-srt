@@ -616,6 +616,122 @@ final class EngineLinkTests: XCTestCase {
         XCTAssertEqual(sent.map(\.field2), [0x8000_0001, 0x0000_0001, 0x4000_0001])
     }
 
+    // MARK: The tail of a burst
+
+    /// The last packet of a burst is lost. No later packet arrives to show
+    /// the receiver the hole, so no NAK can ask for it, and libsrt in live
+    /// mode leaves it lost. The sender notices the quiet instead: nothing
+    /// new to send and the acknowledgement stuck one short for a round trip
+    /// and three SYN intervals, and sends the packet again unasked. It
+    /// arrives marked as sent again, and the stream is whole.
+    func testLostTailIsSentAgainUnasked() throws {
+        let link = EngineLink(delay: 5_000)
+        let lastSequence = SrtSequence.increment(100, by: 19)
+        link.shouldDrop = { packet in
+            guard let data = DataPacketFrame(packet.data) else { return false }
+            return data.packetSequenceNumber == lastSequence && !data.retransmittedFlag
+        }
+
+        let payloads = (0..<20).map { payload($0) }
+        for payload in payloads {
+            link.send(payload)
+            link.run(milliseconds: 5)
+        }
+        let lastSent = link.wire.last { $0.packet.isData }?.time ?? 0
+        link.run(milliseconds: 500)
+
+        XCTAssertEqual(link.delivered, payloads, "all of them, in order")
+        XCTAssertEqual(link.receiver.statistics.naksSent, 0, "the receiver had nothing to report")
+
+        let again = link.wire.filter { DataPacketFrame($0.packet.data)?.retransmittedFlag == true }
+        XCTAssertEqual(again.compactMap { DataPacketFrame($0.packet.data)?.packetSequenceNumber }, [lastSequence],
+                       "the one packet, once")
+        XCTAssertEqual(link.sender.statistics.tailRetransmissions, 1)
+        XCTAssertEqual(link.sender.statistics.send.retransmitted, 1)
+        XCTAssertEqual(link.sender.statistics.send.acknowledged, 20, "and then acknowledged")
+        XCTAssertEqual(link.sender.statistics.send.dropped, 0)
+
+        /// A round trip of 10 ms, whose variance has settled to nothing,
+        /// plus three SYN intervals, is 40 ms of quiet; the ACK that stuck
+        /// came 15 ms or so after the last send, and the tick runs every
+        /// 10 ms.
+        let waited = SrtClock.elapsed(from: lastSent, to: again.first?.time ?? lastSent)
+        XCTAssertGreaterThanOrEqual(waited, 40_000, "not before the quiet is sure")
+        XCTAssertLessThanOrEqual(waited, 100_000, "and not long after")
+    }
+
+    /// The ACK that covers the end of a burst is lost. The sender, hearing
+    /// nothing, sends the tail again unasked; the receiver holds those
+    /// packets already, answers the copies with the ACK again, and the
+    /// sender lets them go. Nothing is delivered twice.
+    func testLostFinalAckIsRepeatedOnTheCopies() throws {
+        let link = EngineLink(delay: 5_000)
+        let payloads = (0..<20).map { payload($0) }
+
+        /// The first ACK to say the receiver has everything is lost.
+        var lost = 0
+        link.shouldDrop = { packet in
+            guard !packet.isData, packet.field1 >> 16 == UInt32(ControlTypes.acknowledgement.rawValue),
+                  packet.contents.uint32(at: 0) == 120, lost == 0 else { return false }
+            lost += 1
+            return true
+        }
+
+        for payload in payloads {
+            link.send(payload)
+            link.run(milliseconds: 5)
+        }
+        link.run(milliseconds: 500)
+
+        XCTAssertEqual(lost, 1)
+        XCTAssertEqual(link.delivered, payloads, "all of them, once, in order")
+        XCTAssertGreaterThanOrEqual(link.sender.statistics.tailRetransmissions, 1, "the tail went again")
+        XCTAssertGreaterThanOrEqual(link.receiver.statistics.buffer.duplicates, 1, "the receiver had it")
+        XCTAssertEqual(link.receiver.statistics.acksRepeated, 1, "and said so again")
+        XCTAssertEqual(link.sender.statistics.send.acknowledged, 20, "which the sender heard")
+        XCTAssertEqual(link.sender.statistics.send.dropped, 0)
+        XCTAssertEqual(link.receiver.statistics.naksSent, 0)
+
+        let acks = link.controlPackets(.acknowledgement, from: .receiver).filter { $0.contents.uint32(at: 0) == 120 }
+        XCTAssertEqual(acks.count, 2, "the ACK that was lost, and the one that answered the copy")
+    }
+
+    /// A tail the peer never acknowledges goes out again at longer and
+    /// longer intervals, and stops when sender too-late drop lets go of it
+    /// after the peer's latency, or a second, and a little.
+    func testUnacknowledgedTailBacksOffAndIsDropped() throws {
+        let link = EngineLink(delay: 5_000)
+        let lastSequence = SrtSequence.increment(100, by: 19)
+        link.shouldDrop = { packet in
+            DataPacketFrame(packet.data)?.packetSequenceNumber == lastSequence
+        }
+
+        let payloads = (0..<20).map { payload($0) }
+        for payload in payloads {
+            link.send(payload)
+            link.run(milliseconds: 5)
+        }
+        link.run(milliseconds: 2_000)
+
+        XCTAssertEqual(link.delivered, Array(payloads.dropLast()), "every packet but the last")
+        XCTAssertEqual(link.sender.statistics.send.dropped, 1, "let go of in the end")
+        XCTAssertEqual(link.sender.statistics.send.acknowledged, 19)
+
+        /// A round is the 10 ms round trip and two SYN intervals: 40 ms of
+        /// quiet, then 70 more, 100 more, and so on, each on the next tick.
+        /// Seven rounds fit before the drop at 1020 ms; the eighth would
+        /// come 250 ms after the seventh, past it.
+        let copies = link.wire.filter { DataPacketFrame($0.packet.data)?.retransmittedFlag == true }
+        XCTAssertEqual(copies.count, link.sender.statistics.tailRetransmissions)
+        XCTAssertTrue((6...8).contains(copies.count), "\(copies.count) rounds")
+        let gaps = zip(copies, copies.dropFirst()).map { SrtClock.elapsed(from: $0.time, to: $1.time) }
+        XCTAssertEqual(gaps, gaps.sorted(), "each round waits longer: \(gaps)")
+        XCTAssertTrue(gaps.allSatisfy { $0 >= 60_000 }, "\(gaps)")
+        let lastCopy = copies.last?.time ?? 0
+        let firstSend = link.wire.first { $0.packet.isData }?.time ?? 0
+        XCTAssertLessThan(SrtClock.elapsed(from: firstSend, to: lastCopy), 1_200_000, "nothing after the drop")
+    }
+
     // MARK: Helpers
 
     /// Socket 1 with peer 2, as the handshake leaves it, ready at `now`.
@@ -670,6 +786,8 @@ final class EngineLinkTests: XCTestCase {
         XCTAssertEqual(link.sender.statistics.send.dropped, 0, file: file, line: line)
         XCTAssertEqual(link.sender.statistics.dropRequestsSent, 0, file: file, line: line)
         XCTAssertEqual(link.receiver.statistics.buffer.dropped, 0, file: file, line: line)
+        XCTAssertEqual(link.sender.statistics.tailRetransmissions, 0, "the NAK did the work", file: file, line: line)
+        XCTAssertEqual(link.receiver.statistics.acksRepeated, 0, file: file, line: line)
     }
 
     /// One whole datagram of MPEG-TS size that says which one it is.

@@ -1,0 +1,10 @@
+diagram sequence
+title 5.1 Fairness on Variable Networks
+participant E: Encoder
+participant S: SRT sender
+participant R: SRT receiver
+E -> S: packets at the configured bitrate
+S ->> R: paced DATA
+R -> S: ACK with RTT, NAK with loss
+S --> E: statistics, RTT estimate, loss level, dropped packets
+note leading E: adjusts bitrate, no SRT backoff

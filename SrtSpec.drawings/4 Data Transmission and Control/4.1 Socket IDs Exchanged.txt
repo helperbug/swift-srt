@@ -1,0 +1,9 @@
+diagram sequence
+title 4.1 Socket IDs Learned in the Handshake
+participant C: Caller 0x1111
+participant L: Listener 0x2222
+C -> L: INDUCTION, SRT Socket ID 0x1111, Destination Socket ID 0
+L --> C: INDUCTION, SRT Socket ID 0x2222, Destination Socket ID 0x1111
+C -> L: CONCLUSION, Destination Socket ID 0x2222
+L --> C: CONCLUSION, Destination Socket ID 0x1111
+note span C L: every later control and data packet carries the peer's socket ID

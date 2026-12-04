@@ -180,8 +180,8 @@ nonisolated func own(_ socket: sending SrtSocket) {
 
 nonisolated func report(_ socket: SrtSocket, final: Bool = false) {
     let s = socket.statistics
-    print(String(format: "%@ socket %u  sent %d  retrans %d  acked %d  dropped %d  acks %d  naks %d  ackacks %d  dropreq %d  keepalives %d  peer rtt %.1fms  peer buf %u  km sent %d  refreshes %d  acks ignored %d  naks ignored %d  inbox dropped %d",
-                 final ? "──" : "  ", socket.socketId, s.send.sent, s.send.retransmitted, s.send.acknowledged, s.send.dropped,
+    print(String(format: "%@ socket %u  sent %d  retrans %d (%d unasked)  acked %d  dropped %d  acks %d  naks %d  ackacks %d  dropreq %d  keepalives %d  peer rtt %.1fms  peer buf %u  km sent %d  refreshes %d  acks ignored %d  naks ignored %d  inbox dropped %d",
+                 final ? "──" : "  ", socket.socketId, s.send.sent, s.send.retransmitted, s.tailRetransmissions, s.send.acknowledged, s.send.dropped,
                  s.acksReceived, s.naksReceived, s.ackAcksSent, s.dropRequestsSent, s.keepAlivesSent,
                  Double(s.peerRttMicroseconds) / 1000, s.peerAvailableBuffer, s.keyMaterialSent, s.keyRefreshes,
                  s.acksIgnored, s.naksIgnored, s.inboxDropped))

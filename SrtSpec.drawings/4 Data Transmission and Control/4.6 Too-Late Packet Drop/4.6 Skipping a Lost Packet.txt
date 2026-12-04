@@ -1,0 +1,11 @@
+diagram sequence
+title 4.6 Skipping a Lost Packet
+participant S: Sender
+participant R: Receiver
+S ->> R: DATA seq 41
+S -x R: DATA seq 42, lost and not recovered in time
+S ->> R: DATA seq 43
+note trailing R: 42 due, skipped, 43 delivered
+R -> S: fake ACK, Last Acknowledged 44
+note leading S: a real ACK here, 42 and 43 freed
+note span S R: the skip stays unknown to the sender, recorded in receiver statistics

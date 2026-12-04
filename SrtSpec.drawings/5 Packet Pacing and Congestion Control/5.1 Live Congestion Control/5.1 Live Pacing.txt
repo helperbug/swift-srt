@@ -1,0 +1,12 @@
+diagram flow
+start in: Encoder submits packets at the input rate
+process buf: Sender buffer holds a stable level, neither overfilled nor depleted
+process maxbw: MAX_BW limits the bandwidth, Section 5.1.1
+process period: LiveCC turns MAX_BW into the minimum gap between packets, PKT_SND_PERIOD
+process gap: The margin over the input rate is the overhead where retransmissions fit
+end out: Packets leave at least PKT_SND_PERIOD apart, too-late packets may be dropped
+in -> buf
+buf -> period
+maxbw -> period
+period -> gap
+gap -> out

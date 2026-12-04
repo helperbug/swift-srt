@@ -1,0 +1,8 @@
+diagram flow
+start rx: Receiver detects congestion on its side, conditions not yet defined
+process send: Receiver sends Congestion Warning, Control Type 4, no CIF
+process slow: Sender raises its minimum inter-packet interval by a discrete step, posited at 12.5 percent
+end rate: Sending rate drops
+rx -> send
+send -> slow
+slow -> rate

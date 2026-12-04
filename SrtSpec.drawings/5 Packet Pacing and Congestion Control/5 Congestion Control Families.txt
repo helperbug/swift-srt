@@ -1,0 +1,10 @@
+diagram table
+title 5 Congestion Control Families
+Property : LiveCC : FileCC
+Use : live streaming : file transfer
+Goal : stable sender buffer with room for retransmissions : use all available bandwidth
+Controls : minimum packet sending period from MAX_BW : congestion window and sending period, hybrid AIMD
+Rate increase : none, paced to MAX_BW : on a full ACK without loss
+Rate decrease : none : on NAK, 3 percent per decrease
+Drops : too-late packets allowed : never
+Alternatives : steer the encoder bitrate from SRT statistics : CUBIC, BBR or any known algorithm

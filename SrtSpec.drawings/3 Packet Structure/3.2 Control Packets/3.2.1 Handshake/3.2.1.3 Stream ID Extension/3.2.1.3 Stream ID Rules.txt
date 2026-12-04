@@ -1,0 +1,11 @@
+diagram table
+title 3.2.1.3 Stream ID Extension Rules
+Rule : Value
+Extension Type : 5, SRT_CMD_SID, under the CONFIG flag
+Content : a sequence of UTF-8 characters
+Maximum size : 512 bytes
+Actual size : Extension Length times 4 bytes
+Short payload : remaining bytes are zero
+Word order : stored as 32-bit little endian words
+Purpose : identify the stream content, free-form or the Appendix B convention
+Set by : the caller, read by the listener when the connection is accepted

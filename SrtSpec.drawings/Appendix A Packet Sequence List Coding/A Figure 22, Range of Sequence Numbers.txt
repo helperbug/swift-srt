@@ -1,0 +1,7 @@
+diagram packet
+title Figure 22, Range of Sequence Numbers Coding
+bits 32
+One: 1 orange
+Sequence Number a, first: 31 blue
+Zero: 1 orange
+Sequence Number b, last: 31 teal

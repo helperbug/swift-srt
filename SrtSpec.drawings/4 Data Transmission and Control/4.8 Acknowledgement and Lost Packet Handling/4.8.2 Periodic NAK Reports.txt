@@ -1,0 +1,9 @@
+diagram table
+title 4.8.2 Periodic NAK Reports
+Item : Value
+Trigger : immediate NAK on a sequence gap, plus periodic reports while loss persists
+NAKInterval : max of (RTT plus 4 times RTTVar) over 2 and 20 ms
+Contents : compressed list of every packet still considered lost, Appendix A
+Effect : lost packets may be retransmitted more than once, latency stays low when a NAK is lost
+Enabled by : the PERIODICNAK flag in the Handshake Extension Message
+Resend counter : a packet with no ACK stays on the loss list and can be resent more than once

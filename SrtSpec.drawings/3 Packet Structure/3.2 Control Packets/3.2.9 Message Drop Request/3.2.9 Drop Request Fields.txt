@@ -1,0 +1,8 @@
+diagram table
+title 3.2.9 Drop Request Fields
+Field : Bits : Meaning
+Message Number : 32 : The message to drop, 0 when the sender can no longer restore it
+First Packet Sequence Number : 32 : First packet of the message
+Last Packet Sequence Number : 32 : Last packet of the message
+Sent by : sender : a retransmission was requested for packets no longer in its buffer
+Receiver action : drop : stop waiting for the message, or for the sequence range when the number is 0

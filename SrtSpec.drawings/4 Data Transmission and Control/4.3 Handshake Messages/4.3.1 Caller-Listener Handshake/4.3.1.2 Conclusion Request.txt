@@ -1,0 +1,11 @@
+diagram table
+title 4.3.1.2 Conclusion Request, Caller to Listener
+Field : Value
+Version : 5
+Handshake Type : CONCLUSION
+SRT Socket ID : the Caller's socket ID
+SYN Cookie : the cookie received in the induction reply
+Encryption Field : advertised cipher family and block size
+Extension Field : flags for the extensions present, HSREQ, KMREQ, CONFIG
+Destination Socket ID in the SRT header : the Listener's socket ID from the induction reply
+Extensions : HSREQ, KMREQ if encrypting, SID and other CONFIG extensions

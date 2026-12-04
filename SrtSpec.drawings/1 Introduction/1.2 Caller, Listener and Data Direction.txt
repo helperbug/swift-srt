@@ -1,0 +1,13 @@
+diagram flow
+start app: Application opens an SRT socket
+decision role: Who initiates?
+process caller: Caller connects to a bound address
+process listener: Listener waits on a bound UDP port
+process conn: One connection, sharing the UDP port with other SRT sockets
+end flow: Data flows either way, the sender or the receiver may have been the caller
+app -> role
+role -> caller: caller
+role -> listener: listener
+caller -> conn
+listener -> conn
+conn -> flow

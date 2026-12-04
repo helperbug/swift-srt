@@ -1,0 +1,9 @@
+diagram table
+title 6.1.6 KM Refresh Variables
+Variable : Recommended : Meaning
+KM Refresh Period : 2 to the 25 packets : packets sent with one SEK before switching
+KM Pre-Announcement Period : 4000 packets : new key sent this many packets before the switch, old key retired this many after
+Overlap : 2 times the pre-announcement : both keys live, late retransmissions still decrypt
+Key parity : KK field : 01b even, 10b odd, alternating at each refresh
+Switch : one packet to the next : transparent, no gap
+Set by : the implementation : the period is not fixed by the protocol

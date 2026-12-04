@@ -1,0 +1,11 @@
+diagram packet
+title 3.2.1.3 Stream ID Word Packing, four characters per little endian word
+bits 32
+Character 4: 8 teal
+Character 3: 8 teal
+Character 2: 8 teal
+Character 1: 8 teal
+Character 8: 8 mint
+Character 7: 8 mint
+Character 6: 8 mint
+Character 5: 8 mint

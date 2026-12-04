@@ -1,0 +1,7 @@
+diagram table
+title 4.8.1 When the Receiver Sends an ACK
+Trigger : ACK kind : Contents : ACKACK
+Every 10 ms, the SYN period : full ACK : next expected sequence number, RTT, variance, buffer, rates : yes
+64 packets received before the period ends : light ACK : sequence number only : no
+Receiver's choice at high rates : small ACK : through Available Buffer Size : no
+A packet skipped as too late : fake ACK : the position past the skipped packet : by its kind

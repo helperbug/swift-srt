@@ -1,0 +1,8 @@
+diagram packet
+title Figure 1, SRT Packet as UDP Payload
+bits 32
+SrcPort: 16 gray
+DstPort: 16 gray
+Len: 16 gray
+ChkSum: 16 gray
+SRT Packet, header then contents: 96 teal

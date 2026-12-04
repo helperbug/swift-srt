@@ -1,0 +1,24 @@
+diagram flow
+start s: inc is 0
+process lb: lossBandwidth is 2 times (1000000 over LastDecPeriod)
+process lc: linkCapacity is min of lossBandwidth and EST_LINK_CAPACITY
+process b: B is linkCapacity minus 1000000 over PKT_SND_PERIOD
+decision cap: PKT_SND_PERIOD above LastDecPeriod and linkCapacity over 9 below B?
+process ninth: B is linkCapacity over 9
+decision neg: B at most 0?
+process min: inc is 1 over S
+process pow: inc is 10 to the ceil of log10 of (B times S times 8), times 0.0000015 over S
+process atleast: inc is at least 1 over S
+end out: inc in packets, S is the 1500 byte packet size
+s -> lb
+lb -> lc
+lc -> b
+b -> cap
+cap -> ninth: yes
+cap -> neg: no
+ninth -> neg
+neg -> min: yes
+neg -> pow: no
+pow -> atleast
+min -> out
+atleast -> out

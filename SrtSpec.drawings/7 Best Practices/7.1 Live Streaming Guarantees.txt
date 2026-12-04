@@ -1,0 +1,7 @@
+diagram table
+title 7.1 What Live Streaming Guarantees
+Property : Behaviour
+Latency : constant, the receiver never falls behind waiting for a packet
+Integrity : not guaranteed, a packet missing its window is skipped
+Symptom of loss : an audio or video interruption, a sequence discontinuity
+Over time : latency does not grow however many packets go missing

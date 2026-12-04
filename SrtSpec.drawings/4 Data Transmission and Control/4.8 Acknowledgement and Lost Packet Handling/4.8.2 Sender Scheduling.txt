@@ -1,0 +1,18 @@
+diagram flow
+start tick: Time to send a packet
+decision loss: Loss list has a packet?
+process rexmit: Send it with R set, it stays in the buffer
+process first: Send the next packet scheduled for its first transmission
+decision full: Send queue full?
+process dropnew: Drop new packets without sending them, the encoder keeps producing
+process prune: As the latency window advances, drop old packets and remove them from the loss list
+end next: Wait for the next sending slot
+tick -> loss
+loss -> rexmit: yes
+loss -> first: no
+first -> full
+full -> dropnew: yes
+full -> next: no
+rexmit -> prune
+dropnew -> prune
+prune -> next

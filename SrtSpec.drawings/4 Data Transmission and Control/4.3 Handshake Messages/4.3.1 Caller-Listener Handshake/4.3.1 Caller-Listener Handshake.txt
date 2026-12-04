@@ -1,0 +1,20 @@
+diagram sequence
+title 4.3.1 Caller-Listener Handshake
+participant C: Caller, Initiator
+participant L: Listener, Responder
+group step: Induction
+C -> L: INDUCTION, Version 4, Encryption 0, Extension 2, Cookie 0, Destination Socket ID 0
+note trailing L: nothing allocated, only a cookie
+L --> C: INDUCTION, Version 5, advertised cipher, Extension 0x4A17, Listener socket ID, SYN cookie
+note leading C: Version 5 means SRT, 0x4A17 required
+end
+group step: Conclusion
+C -> L: CONCLUSION, Version 5, the cookie, cipher, extension flags, HSREQ and KMREQ and SID
+activate L
+note trailing L: checks cookie and passphrase
+L --> C: CONCLUSION, Version 5, the same values without the cookie, HSRSP and KMRSP
+deactivate L
+end
+note span C L: connected, latency is the greater of the two proposals
+footer bar C
+footer bar L

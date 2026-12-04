@@ -1,0 +1,5 @@
+diagram table
+title 4.3.1.1 SRT and UDT Callers at Induction
+Caller : Reads Version and Extension Field : Reads the SYN Cookie : Next message
+SRT : yes, 5 and 0x4A17 announce an SRT listener : yes : CONCLUSION with Version 5 and extensions
+Legacy UDT : ignores Version and Handshake Type at induction : yes, passed to the next phase : CONCLUSION by UDT rules

@@ -1,0 +1,16 @@
+diagram flow
+start who: The data Sender decides the cipher family and block size
+decision bidi: Bidirectional transmission?
+process agree: MUST be agreed at the outset, when both set it the Responder wins
+decision mode: Connection layout?
+process cl: Caller-listener, set it on the Listener only
+process rdv: Rendezvous, decide one value and set it on both parties
+end def: AES-128 is the default
+who -> bidi
+bidi -> agree: yes
+bidi -> mode: no
+agree -> mode
+mode -> cl: caller-listener
+mode -> rdv: rendezvous
+cl -> def
+rdv -> def

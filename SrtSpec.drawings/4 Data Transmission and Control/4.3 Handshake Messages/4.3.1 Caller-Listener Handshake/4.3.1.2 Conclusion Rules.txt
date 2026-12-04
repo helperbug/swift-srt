@@ -1,0 +1,8 @@
+diagram table
+title 4.3.1.2 Conclusion Phase Rules
+Rule : Detail
+Listener reply : the same values, without the cookie, plus the Version 5 extensions, HSRSP and KMRSP
+Negotiation : none, unacceptable values reject the connection
+Listener precedence : only the advertised cipher family and block size, Table 2
+Latency : the greater of the two reported values
+Rejection : Handshake Type carries a Table 7 code

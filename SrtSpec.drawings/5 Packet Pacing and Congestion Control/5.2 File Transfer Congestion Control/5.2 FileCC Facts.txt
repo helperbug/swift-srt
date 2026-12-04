@@ -1,0 +1,11 @@
+diagram table
+title 5.2 FileCC Facts
+Fact : Detail
+Heritage : modified UDT native congestion control for large bandwidth delay products
+Kind : hybrid AIMD, additive increase multiplicative decrease
+Controls : CWND_SIZE in packets and PKT_SND_PERIOD in microseconds
+Increase on : full ACKs only, never light ACKs
+Decrease on : loss reports, NAK
+Events : packet sent, ACK received, timeout
+MAX_BW : optional MAXBW_SET only, no default, unlimited unless set
+Peer Error : only this controller uses PEERERROR

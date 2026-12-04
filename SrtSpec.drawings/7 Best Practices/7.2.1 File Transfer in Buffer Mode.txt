@@ -1,0 +1,10 @@
+diagram sequence
+title 7.2.1 File Transfer in Buffer Mode
+participant C: Caller
+participant L: Listener
+C -> L: handshake, at least two round trips
+C ->> L: the file as one continuous stream
+C -> L: SHUTDOWN
+note trailing L: one file per connection
+note span C L: file name travels separately, for example in the Stream ID extension
+note span C L: many small files pay a handshake each, prefer message mode

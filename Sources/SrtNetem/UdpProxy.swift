@@ -177,7 +177,7 @@ public final class UdpProxy: Sendable {
 
         private func relay(_ data: Data, direction: Direction, to: NWConnection) {
 
-            let decision = impairment.withLock { $0.decide() }
+            let decision = impairment.withLock { $0.decide(data, towardTarget: direction == .toTarget) }
 
             switch decision {
             case .drop:

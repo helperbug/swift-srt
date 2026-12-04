@@ -1,0 +1,11 @@
+diagram table
+title 3.2.4 Full ACK Fields
+Field : Bits : Unit : Meaning
+Acknowledgement Number : 32 : count : Sequential number of the full ACK, starting from 1
+Last Acknowledged Packet Sequence Number : 32 : sequence : Last acknowledged data packet plus one, the first unacknowledged
+RTT : 32 : microseconds : Receiver's estimate from the previous ACK and ACKACK pair
+RTT Variance : 32 : microseconds : Variance of the RTT estimate
+Available Buffer Size : 32 : packets : Free space in the receiver buffer
+Packets Receiving Rate : 32 : packets per second : Rate at which packets arrive
+Estimated Link Capacity : 32 : packets per second : Estimated bandwidth of the link
+Receiving Rate : 32 : bytes per second : Estimated receiving rate

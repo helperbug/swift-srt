@@ -1,0 +1,8 @@
+diagram packet
+title 6.1.1 Encryption Scope, header clear, payload encrypted
+bits 32
+Clear, F and Packet Sequence Number: 32 gray
+Clear, PP O KK R and Message Number: 32 gray
+Clear, Timestamp: 32 gray
+Clear, Destination Socket ID: 32 gray
+Encrypted payload, AES-CTR under the SEK that KK names: 96 purple

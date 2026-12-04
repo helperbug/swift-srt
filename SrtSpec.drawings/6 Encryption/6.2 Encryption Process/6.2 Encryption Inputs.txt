@@ -1,0 +1,10 @@
+diagram table
+title 6.2 Encryption Inputs
+Input : Source : Size
+passphrase : pre-shared : any
+Salt : PRNG : 128 bits, in the KM message
+KLen : configuration : 16, 24 or 32 bytes, in the KM message
+Iter : fixed : 2048 PBKDF2 iterations
+KEK : PBKDF2 : KLen bytes, never sent
+SEK : PRNG : KLen bytes, sent wrapped
+IV : Salt and PktSeqNo : 112 bits of Salt, shifted, XOR the sequence number

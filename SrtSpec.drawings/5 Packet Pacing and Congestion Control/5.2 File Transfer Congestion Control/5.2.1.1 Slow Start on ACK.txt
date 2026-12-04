@@ -1,0 +1,25 @@
+diagram flow
+start ack: Full ACK arrives in slow start
+decision rc: currTime minus LastRCTime under RC_INTERVAL?
+process keep: Keep the rate, stop
+process stamp: LastRCTime is currTime
+process grow: CWND_SIZE grows by ACK_SEQNO minus LAST_ACK_SEQNO
+process last: LAST_ACK_SEQNO is ACK_SEQNO
+decision max: CWND_SIZE above MAX_CWND_SIZE?
+process stay: Stay in slow start, period remains 1 us
+decision rate: RECEIVING_RATE above 0?
+process byrate: PKT_SND_PERIOD is 1000000 over RECEIVING_RATE
+process bywin: PKT_SND_PERIOD is CWND_SIZE over (RTT plus RC_INTERVAL)
+end ca: Enter congestion avoidance
+ack -> rc
+rc -> keep: yes
+rc -> stamp: no
+stamp -> grow
+grow -> last
+last -> max
+max -> stay: no
+max -> rate: yes
+rate -> byrate: yes
+rate -> bywin: no
+byrate -> ca
+bywin -> ca

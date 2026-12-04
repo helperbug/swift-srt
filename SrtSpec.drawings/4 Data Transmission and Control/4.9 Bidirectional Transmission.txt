@@ -1,0 +1,11 @@
+diagram sequence
+title 4.9 Bidirectional Transmission Queues
+participant A: Peer A
+participant B: Peer B
+A ->> B: DATA on A's sequence space
+B ->> A: DATA on B's sequence space
+B -> A: ACK for A's data
+A -> B: ACK for B's data
+A --> B: ACKACK
+B --> A: ACKACK
+note span A B: one connection, two independent send queues and receive buffers

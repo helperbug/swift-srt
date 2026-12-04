@@ -1,0 +1,14 @@
+diagram flow
+start cfg: Bandwidth configuration
+decision mode: Mode?
+process set: MAXBW_SET, use the configured MAX_BW, 1 Gbps default for live only
+process inp: INPUTBW_SET, MAX_BW is INPUT_BW times (1 plus OVERHEAD over 100)
+process est: INPUTBW_ESTIMATED, MAX_BW follows the measured EST_INPUT_BW times (1 plus OVERHEAD over 100)
+end bw: MAX_BW in bytes per second, OVERHEAD in percent
+cfg -> mode
+mode -> set: MAXBW_SET
+mode -> inp: INPUTBW_SET
+mode -> est: INPUTBW_ESTIMATED
+set -> bw
+inp -> bw
+est -> bw

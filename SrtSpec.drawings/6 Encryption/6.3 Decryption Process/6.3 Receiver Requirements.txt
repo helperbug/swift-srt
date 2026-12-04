@@ -1,0 +1,10 @@
+diagram table
+title 6.3 What the Receiver Must Know
+Item : Known from
+passphrase : MUST match the sender's, configured out of band
+Salt : the KM message
+KLen : the KM message
+Wrap : the KM message
+KEK : computed with PBKDF2, 2048 iterations, HMAC-SHA1
+SEK : unwrapped from the Wrap under the KEK
+Key in use : the KK field of each data packet

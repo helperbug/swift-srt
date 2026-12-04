@@ -1,0 +1,11 @@
+diagram grammar
+label: B.1 Stream ID Syntax
+streamid = "#!" ":" content ;
+content = ":" pairs | "{" nested "}" ;
+nested = item { "," item } ;
+item = pair | "{" nested "}" ;
+pairs = pair { "," pair } ;
+pair = key "=" "value" ;
+key = standard | custom ;
+standard = "u" | "r" | "h" | "s" | "t" | "m" ;
+custom = "user_" "name" | "companyname_" "name" ;

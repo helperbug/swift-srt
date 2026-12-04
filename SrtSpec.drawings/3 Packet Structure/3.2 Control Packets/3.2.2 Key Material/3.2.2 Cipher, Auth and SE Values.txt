@@ -1,0 +1,9 @@
+diagram table
+title 3.2.2 Cipher, Auth and SE Values
+Field : Value : Meaning
+Cipher : 0 : None or KEKI indexed crypto context
+Cipher : 2 : AES-CTR, SP800-38A
+Auth : 0 : None or KEKI indexed crypto context
+SE : 0 : Unspecified or KEKI indexed crypto context
+SE : 1 : MPEG-TS/UDP
+SE : 2 : MPEG-TS/SRT

@@ -1,0 +1,6 @@
+diagram table
+title 5.1.1 Bandwidth Mode Trade-offs
+Mode : You set : Strength : Weakness
+MAXBW_SET : MAX_BW : simple, static : must be reconfigured whenever the encoder bitrate changes
+INPUTBW_SET : INPUT_BW and OVERHEAD : follows the configured encoder rate : an encoder overshoot at low bitrate starves the output, same limits as MAXBW_SET
+INPUTBW_ESTIMATED : OVERHEAD : follows the measured input, recommended : black frames lower the estimate, a bitrate jump is followed late, packets queue and arrive late at the decoder

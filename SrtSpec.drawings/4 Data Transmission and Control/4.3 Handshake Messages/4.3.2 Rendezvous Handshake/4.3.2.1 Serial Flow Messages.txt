@@ -1,0 +1,10 @@
+diagram table
+title 4.3.2.1 Serial Flow Messages
+Step : Sender : Handshake Type : Version : Extension Field : Encryption Field
+1 : Alice : WAVEAHAND : 5 : 0 : advertised PBKEYLEN
+2 : Bob : CONCLUSION : 5 : flags if Initiator, else 0 : advertised PBKEYLEN, own or Alice's
+3 : Alice : CONCLUSION : 5 : HSREQ if Initiator, HSRSP if Responder : agreed, the Responder's advertised size feeds KMREQ
+4 : Bob as Initiator : AGREEMENT : 5 : 0 : agreed
+4 : Bob as Responder : CONCLUSION : 5 : HSRSP : agreed
+5 : Alice as Initiator : AGREEMENT : 5 : 0 : agreed
+5 : Alice as Responder : nothing : none : none : none

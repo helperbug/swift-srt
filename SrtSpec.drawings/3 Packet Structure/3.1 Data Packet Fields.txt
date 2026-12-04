@@ -1,0 +1,12 @@
+diagram table
+title 3.1 Data Packet Fields
+Field : Bits : Meaning
+Packet Sequence Number : 31 : Sequential number of the data packet
+PP : 2 : Packet Position Flag, where the packet sits in its message
+O : 1 : Order Flag, 1 delivers messages in order, 0 allows out of order delivery
+KK : 2 : Key-based Encryption Flag, which SEK encrypted the payload
+R : 1 : Retransmitted Packet Flag, 0 on the first transmission, 1 on a retransmission
+Message Number : 26 : Sequential number of the message the packet belongs to
+Timestamp : 32 : See Section 3
+Destination Socket ID : 32 : See Section 3
+Data : variable : Payload, the remaining length of the UDP packet

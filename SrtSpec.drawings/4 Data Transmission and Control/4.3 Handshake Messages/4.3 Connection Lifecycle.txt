@@ -1,0 +1,10 @@
+diagram state
+label: 4.3 SRT Connection Lifecycle
+acting Handshaking: Engaged by a handshake
+state Connected: Maintained while packets flow in a timely manner
+state Closed
+[*] -A> Handshaking: connect or accept
+Handshaking -+> Connected: handshake completes
+Handshaking --> Closed: rejected, Handshake Type carries a Table 7 code
+Connected -x> Closed: SHUTDOWN from the peer, closed by the foreign host
+Connected --> Closed: no packets for the predefined time, broken on timeout

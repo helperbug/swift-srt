@@ -1,0 +1,6 @@
+diagram packet
+title Figure 11, Unwrapped Key Structure
+bits 32
+Integrity Check Vector: 64 red
+xSEK, the even key when both are present: 128 128-256 blue
+oSEK, only when KK is 11b: 128 128-256 teal

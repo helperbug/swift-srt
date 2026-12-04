@@ -1,0 +1,9 @@
+diagram table
+title 3.2.2 Key Material Message Sizes in Bytes
+Cipher : Keys : Header : Salt : Wrap : Total : Extension Length
+AES-128 : one : 16 : 16 : 24 : 56 : 14
+AES-128 : both : 16 : 16 : 40 : 72 : 18
+AES-192 : one : 16 : 16 : 32 : 64 : 16
+AES-192 : both : 16 : 16 : 56 : 88 : 22
+AES-256 : one : 16 : 16 : 40 : 72 : 18
+AES-256 : both : 16 : 16 : 72 : 104 : 26

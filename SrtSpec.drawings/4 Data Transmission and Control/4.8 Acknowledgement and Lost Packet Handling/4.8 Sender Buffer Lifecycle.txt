@@ -1,0 +1,14 @@
+diagram state
+label: 4.8 A Data Packet in the Sender Buffer
+acting Queued: Scheduled for first transmission
+state Sent: In the buffer awaiting an ACK
+acting Lost: On the loss list, retransmission has priority
+state Removed
+[*] -A> Queued: application submits
+Queued -+> Sent: transmitted, R flag 0
+Sent -+> Removed: an ACK covers its sequence number
+Sent --> Lost: a NAK lists it
+Lost -A> Sent: retransmitted, R flag 1, stays in the buffer
+Lost --> Removed: dropped as too late or by DROPREQ, taken off the loss list
+Sent --> Removed: latency window passed, dropped
+Queued --> Removed: send queue full, dropped before its first send

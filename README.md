@@ -20,22 +20,30 @@ Pre-alpha: the API may still change.
 |---|---|
 | Caller, listener and rendezvous handshakes | done |
 | Receive: reorder buffer, ACK, NAK, RTT, TSBPD with drift tracing, too-late drop | done |
-| Send: sequencing, retransmission on NAK, too-late drop, keep-alive, flow window | done |
+| Send: sequencing, retransmission on NAK and of a lost tail unasked, too-late drop, keep-alive, flow window | done |
 | Encryption: AES-CTR 128, 192 and 256, PBKDF2, RFC 3394 key wrap, key refresh | done |
 | Lifecycle: connect timeout, peer idle timeout, SHUTDOWN, refusals with a reason | done |
 | Addresses: host names, IPv4 and IPv6 | done |
 | Loss | every packet recovered through 20% loss each way, at 200 ms and at 1 s latency |
 | MPEG-TS demux, H.264 and HEVC to `CMSampleBuffer`, SwiftUI player | done; AAC is demuxed but not played |
+| Player: rewind buffer, pause, frame step, scrub, rate, go live, snapshot, many streams at once | done |
 | Bandwidth pacing | not yet: the application paces, retransmissions are not smoothed |
 | Bonding, FEC, file mode, AES-GCM | out of scope |
 
 "Interoperates with libsrt 1.5.7" means what `Scripts/interop.sh` runs
 against `srt-live-transmit`: us as listener, caller and rendezvous peer, in
-the clear and encrypted, sending and receiving, 5% and 10% loss, key refresh,
-latency and key length negotiation, and the four refusals for a wrong or
-missing passphrase. The loss figures come from libsrt sending through
-`srt-netem`. A lost final packet cannot be recovered, since nothing after it
-reveals the gap; that holds for libsrt as well.
+the clear and encrypted, sending and receiving, 5% and 10% loss, the last
+packet lost on its way to libsrt, key refresh, latency and key length
+negotiation, and the four refusals for a wrong or missing passphrase. The
+loss figures come from libsrt sending through
+`srt-netem`. A final packet lost on its way from libsrt stays lost: nothing
+after it reveals the gap to the receiver, and libsrt's live mode never sends
+it again unasked. Our sender does. Once nothing new has gone out and the
+acknowledgement has stood still for a round trip and three SYN intervals,
+whatever it still holds goes out again, each round waiting longer, until the
+peer acknowledges it or too-late drop lets go of it. A copy the receiver
+already holds is answered with its acknowledgement again, so a lost ACK is
+mended the same way.
 
 ## Design
 
@@ -142,11 +150,59 @@ both `com.apple.security.network.client` and
 Terminal are exempt, and the simulator does not enforce the permission. SRT
 is unicast, so no multicast entitlement is involved.
 
+## Playing
+
+`SwiftSrtMedia` turns a socket into a picture: `TsDemuxer` finds the access
+units in the transport stream, `VideoSampleBuilder` turns H.264 and HEVC
+into `CMSampleBuffer`s, and `SrtVideoRenderer` owns an
+`AVSampleBufferDisplayLayer` and the clock that drives it, slaved to the
+source so arrival jitter never reaches the screen. `SrtPlayer` is an
+observable model that listens on any number of ports, calls or meets any
+number of peers, and gives each socket a renderer of its own; `SrtVideoView`
+hosts a renderer's layer in SwiftUI, AppKit or UIKit.
+
+Behind the live edge, each renderer keeps the last minute of pictures
+compressed in a `RewindBuffer`, trimmed a whole keyframe group at a time so
+its oldest picture is always one a decoder can start from. That is what
+`pause()`, `step(_:)`, `seek(to:)`, `skip(by:)`, `setRate(_:)` and
+`goLive()` play out of; `timeline` says where the playhead is against it,
+and `snapshot()` is the picture on screen. A seek decodes from the nearest
+keyframe to the picture it wants and shows only that one, so a scrub lands
+on the frame; stepping follows presentation order, B-frames and all; going
+live decodes the run-up out of the buffer rather than waiting for the next
+keyframe. The window and its byte cap are `SrtRenderOptions`, with the
+presentation delay and the loss policy.
+
+```swift
+import SwiftSrtMedia
+
+@MainActor
+func play() async throws {
+    let player = SrtPlayer(rendering: SrtRenderOptions(presentationDelay: .milliseconds(150), rewindWindow: .seconds(60)))
+    try player.listen(on: 9000)                                          // every caller becomes a stream
+    try await player.open(try SrtURL("srt://10.0.0.5:9000?streamid=camera-2&passphrase=correct-horse-battery"))
+
+    let renderer = player.newest!.renderer                               // SrtVideoView(renderer:) shows it
+    renderer.pause()
+    renderer.step(.backward)                                             // one picture, in presentation order
+    renderer.seek(to: renderer.timeline!.end - 12.4)                     // 12.4 s behind live, to the frame
+    renderer.setRate(2)                                                  // catches the live edge up and goes live
+    renderer.goLive()
+    let png = renderer.snapshotPNG()
+}
+```
+
+`SrtURL` reads and writes the `srt://host:port?streamid=…&passphrase=…`
+form that libsrt's tools, ffmpeg and VLC share: `mode`, `streamid`,
+`passphrase`, `pbkeylen`, `latency`, `port` and `adapter` among its keys. No
+host, or `mode=listener`, is a listener.
+
 ## Targets
 
-- `SwiftSrt` -- the transport.
-- `SwiftSrtMedia` -- `TsDemuxer`, `VideoSampleBuilder`, `SrtVideoRenderer`,
-  `SrtVideoView` (SwiftUI, AppKit and UIKit), `SrtPlayer`.
+- `SwiftSrt` -- the transport, and `SrtURL`.
+- `SwiftSrtMedia` -- `TsDemuxer`, `VideoSampleBuilder`, `RewindBuffer`,
+  `SrtVideoRenderer`, `SrtRenderOptions`, `SrtVideoView` (SwiftUI, AppKit
+  and UIKit), `SrtPlayer`, `SrtPlayerStream`.
 
 The package also builds, for its own use, `SrtNetem` -- a UDP proxy that
 drops and reorders on purpose -- and the command-line tools `srt-receive`,
@@ -174,8 +230,18 @@ srt-live-transmit "udp://:1235" "srt://127.0.0.1:9000?mode=caller&latency=200" &
 ffmpeg -re -stream_loop -1 -i clock.ts -c copy -f mpegts "udp://127.0.0.1:1235?pkt_size=1316"
 ```
 
-`srt-player --connect HOST:PORT` calls a listener instead. The other
-direction, with VLC as the receiver:
+`srt-player` is a native player with a minute of rewind: pause, step a
+frame with the arrow keys, scrub the timeline, play behind live at a quarter
+to four times speed, go back to live, save a snapshot. It takes any number of
+`--port`, `--connect HOST:PORT` and `--url srt://...` at once, a
+`--rendezvous HOST:PORT`, and opens more from the Open Stream sheet (⌘O);
+every stream gets its own picture, shown one at a time or all in a grid
+(⌘G, `--grid`), with the controls on the focused one (⌘1 to ⌘9, or click a
+tile) and an inspector of their statistics (⌥⌘I). `--delay`, `--rewind` and
+`--loss` set the presentation delay, the rewind window and what happens
+after loss. The Playback menu lists the keys; `srt-player --help` the flags.
+
+The other direction, with VLC as the receiver:
 
 ```sh
 .build/debug/srt-send --from 1237 --listen 9100 --seconds 600 &
@@ -215,6 +281,12 @@ kill %3          # srt-live-transmit does not stop by itself
 cmp clip.ts capture.ts && echo identical
 ```
 
+`srt-netem --drop-data 1,600` drops the first and the 600th data packet
+toward the target the first time they go by and lets their retransmissions
+through, which is how `Scripts/interop.sh` loses the last packet of a stream
+on purpose. With `srt-send` behind the proxy, `srt-send`'s report says how
+many packets went out again `unasked`.
+
 ## Tests
 
 `swift test` covers the wire format, with bytes captured from libsrt; the
@@ -222,8 +294,12 @@ handshakes, their refusals and what they negotiate; the receive and send
 engines; encryption and key refresh; streams through the real manager over
 loopback -- clean, encrypted, sixteen callers, 5% loss, IPv6 and host names
 -- with connect timeouts, cancellation, idle timeouts and closing; the
-demuxer, the sample builder and the player; and the impairment decisions.
-`Scripts/interop.sh` runs 21 cases against libsrt's `srt-live-transmit`.
+demuxer, the sample builder, the rewind buffer, srt:// addresses and the
+player; the impairment decisions; and scrubbing on real video, six seconds
+of the test pattern in `Tests/SwiftSrtTests/Fixtures` with and without
+B-frames, where which frame is on screen is read back off the decoded
+picture. `Scripts/make-fixtures.sh` regenerates the clips;
+`Scripts/interop.sh` runs 22 cases against libsrt's `srt-live-transmit`.
 
 ## License
 

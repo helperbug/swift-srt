@@ -1,0 +1,15 @@
+diagram flow
+start cif: After the 48 fixed handshake bytes
+decision flags: Extension Field has HSREQ, KMREQ or CONFIG set?
+end none: No extensions, a Version 4 or INDUCTION message
+process read: Read Extension Type and Extension Length
+process body: Read Length times 4 bytes of Extension Contents
+decision more: Bytes remain in the CIF?
+end done: All extensions read, HSREQ then KMREQ then CONFIG blocks
+cif -> flags
+flags -> none: no
+flags -> read: yes
+read -> body
+body -> more
+more -> read: yes
+more -> done: no

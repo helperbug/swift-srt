@@ -1,0 +1,6 @@
+diagram packet
+title 3.2.1.2 Key Material Carried as a Handshake Extension
+bits 32
+Extension Type, 3 KMREQ or 4 KMRSP: 16 yellow
+Extension Length, KM size in 4-byte blocks: 16 yellow
+KM Message, Figure 10: 96 purple

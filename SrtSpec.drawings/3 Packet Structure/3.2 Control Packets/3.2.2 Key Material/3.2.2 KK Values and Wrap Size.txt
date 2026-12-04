@@ -1,0 +1,7 @@
+diagram table
+title 3.2.2 KM KK Values and the Wrap Size They Imply
+KK : Keys provided : n : Wrap bytes, AES-128 : AES-192 : AES-256
+00b : none, invalid : 0 : invalid : invalid : invalid
+01b : even key : 1 : 24 : 32 : 40
+10b : odd key : 1 : 24 : 32 : 40
+11b : even then odd : 2 : 40 : 56 : 72

@@ -1,0 +1,6 @@
+diagram table
+title 4.3 Rendezvous Handshake Type Order
+Step : Trigger : Handshake Type : Sent by
+1 : connection started : WAVEAHAND : both peers, repeatedly
+2 : WAVEAHAND received : CONCLUSION : both peers, extensions by role
+3 : CONCLUSION received : AGREEMENT : the Initiator

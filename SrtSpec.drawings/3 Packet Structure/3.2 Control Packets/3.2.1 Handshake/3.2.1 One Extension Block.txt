@@ -1,0 +1,6 @@
+diagram packet
+title 3.2.1 One Handshake Extension Block
+bits 32
+Extension Type, Table 5: 16 yellow
+Extension Length, in 4-byte blocks: 16 yellow
+Extension Contents, Length times 4 bytes: 96 green

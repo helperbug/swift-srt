@@ -1,0 +1,12 @@
+diagram flow
+start pass: Pre-shared passphrase
+process salt: Least significant 64 bits of the Salt from the KM message
+process iter: 2048 iterations
+process hmac: HMAC-SHA1 as the keyed hash
+process klen: KLen, at least as long as the SEK
+end kek: KEK from PBKDF2, RFC 8018
+pass -> kek
+salt -> kek
+iter -> kek
+hmac -> kek
+klen -> kek

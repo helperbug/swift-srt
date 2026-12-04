@@ -1,0 +1,9 @@
+diagram table
+title Table 4, Handshake Type Values
+Value : Handshake Type : Role in the flows
+0xFFFFFFFD : DONE : listed, no flow in this draft sends it
+0xFFFFFFFE : AGREEMENT : rendezvous, the Initiator's final confirmation
+0xFFFFFFFF : CONCLUSION : second phase of caller-listener, second step of rendezvous
+0x00000000 : WAVEAHAND : first step of rendezvous
+0x00000001 : INDUCTION : first phase of caller-listener
+1000 to 1015 : rejection code : Table 7, the connection failed before CONCLUSION

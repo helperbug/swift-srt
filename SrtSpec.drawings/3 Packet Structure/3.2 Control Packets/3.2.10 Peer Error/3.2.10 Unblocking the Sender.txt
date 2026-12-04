@@ -1,0 +1,9 @@
+diagram sequence
+title 3.2.10 Peer Error Unblocks the Sender
+participant S: Sender, blocked
+participant R: Receiver
+S ->> R: DATA
+note trailing R: write to disk fails
+R -> S: PEERERROR, Error Code 4000
+note leading S: must unblock any send in progress
+note span S R: FileCC only

@@ -23,6 +23,11 @@ import Foundation
 /// the 10 ms tick, reports loss immediately and again every NAK interval,
 /// measures RTT from ACKACKs, releases packets on TSBPD time, and drops what
 /// is too late to matter.
+///
+/// Send side: holds what went out until it is acknowledged, sends again
+/// what a NAK names, and sends the tail of a burst again unasked when the
+/// peer has gone quiet on it, since a loss at the tail is one the peer
+/// cannot report.
 final class SrtSocketContext {
 
     let id = UUID()
@@ -63,6 +68,16 @@ final class SrtSocketContext {
     /// the sender paces retransmissions by. libsrt starts at 100 ms and 50 ms.
     private var senderRtt: UInt32 = 100_000
     private var senderRttVariance: UInt32 = 50_000
+
+    /// The tail timer runs from the latest of these three: the last new
+    /// packet out, the last ACK that moved the acknowledged edge, and the
+    /// last time the tail went out unasked.
+    private var lastDataSent: UInt32 = 0
+    private var lastAckAdvance: UInt32 = 0
+    private var lastUnasked: UInt32 = 0
+    /// Rounds the tail has gone out unasked since the edge last moved; each
+    /// waits longer than the one before, up to `maximumUnaskedRounds`.
+    private var unaskedRounds: UInt32 = 1
 
     // -- receive state --
     private var buffer: ReceiveBuffer?
@@ -106,6 +121,10 @@ final class SrtSocketContext {
     /// the ACK to come back.
     private static let sendDropMinimum: UInt32 = 1_000_000
     private static let sendDropReaction: UInt32 = 20_000
+    /// The tail goes out unasked at most this many times, each round waiting
+    /// a round longer. Sender too-late drop lets go of it first: sixteen
+    /// rounds reach past four seconds even on a link with no round trip.
+    private static let maximumUnaskedRounds: UInt32 = 16
 
     init(encrypted: Bool, socketId: UInt32, peerSocketId: UInt32 = 0, synCookie: UInt32) {
         self.encrypted = encrypted
@@ -128,6 +147,9 @@ final class SrtSocketContext {
         /// setInitialRcvSeq starts its last ACK at the peer's ISN.
         lastAcknowledgedSequence = initialPacketSequenceNumber
         lastSent = now
+        lastDataSent = now
+        lastAckAdvance = now
+        lastUnasked = now
         rateWindowStart = now
     }
 
@@ -252,6 +274,7 @@ final class SrtSocketContext {
             bytes += chunk.count
         }
 
+        lastDataSent = now
         statistics.send = sendBuffer!.statistics
     }
 
@@ -286,6 +309,17 @@ final class SrtSocketContext {
                 closeReason = .sequenceDiscrepancy
                 return
             }
+        }
+
+        /// A copy of a packet already held, or already handed up, says the
+        /// peer has not heard that it arrived: it has sent the packet again
+        /// without being asked, or asked again before the first copy landed.
+        /// The acknowledgement goes again, at most once a SYN interval, so
+        /// the peer can let the packet go.
+        if result == .duplicate || result == .belated,
+           SrtClock.elapsed(from: lastFullAck, to: now) >= Self.synInterval {
+            sendFullAck(buffer!.acknowledgeSequence, now: now, send: send)
+            statistics.acksRepeated += 1
         }
 
         guard result == .stored else { return }
@@ -354,6 +388,7 @@ final class SrtSocketContext {
             if sendBuffer!.dropExpired(now: now, olderThan: threshold) > 0 {
                 statistics.send = sendBuffer!.statistics
             }
+            resendTail(now: now, send: send)
         }
 
         /// Keep the flow alive from our side when we have nothing else to say.
@@ -456,7 +491,7 @@ final class SrtSocketContext {
             statistics.dropRequestsReceived += 1
 
         case .acknowledgement:
-            handleAck(packet, control: control, send: send)
+            handleAck(packet, control: control, now: now, send: send)
 
         case .negativeAcknowledgement:
             handleNak(packet, now: now, send: send)
@@ -478,6 +513,7 @@ final class SrtSocketContext {
     /// those packets can then only be answered with a DROPREQ.
     private func handleAck(_ packet: SrtPacket,
                            control: ControlPacketFrame,
+                           now: UInt32,
                            send: (SrtPacket, Data) -> Void) {
 
         guard sendBuffer != nil else { return }
@@ -509,7 +545,12 @@ final class SrtSocketContext {
             return
         }
 
+        let acknowledgedBefore = sendBuffer!.statistics.acknowledged
         sendBuffer!.acknowledge(upTo: sequence)
+        if sendBuffer!.statistics.acknowledged != acknowledgedBefore {
+            lastAckAdvance = now
+            unaskedRounds = 1
+        }
 
         if let full = AcknowledgementFrame(packet.data) {
             statistics.peerRttMicroseconds = full.rtt
@@ -629,6 +670,40 @@ final class SrtSocketContext {
             }
         }
 
+        statistics.send = sendBuffer!.statistics
+    }
+
+    /// A packet lost at the tail of a burst is one the peer cannot ask for:
+    /// a loss is noticed when a later packet arrives, and none does. libsrt
+    /// in live mode leaves it lost, and its `checkRexmitTimer` carries a
+    /// TODO saying so. Here, once nothing new has gone out and nothing has
+    /// been acknowledged for a round trip and three SYN intervals, with
+    /// more each round, whatever is still held goes out again unasked. While
+    /// the stream flows the NAKs do this work and the timer never fires;
+    /// a copy the peer already has comes back as a repeated ACK.
+    private func resendTail(now: UInt32, send: (SrtPacket, Data) -> Void) {
+        guard let oldest = sendBuffer!.oldest else { return }
+
+        let quiet = min(SrtClock.elapsed(from: lastDataSent, to: now),
+                        SrtClock.elapsed(from: lastAckAdvance, to: now),
+                        SrtClock.elapsed(from: lastUnasked, to: now))
+        let round = UInt64(senderRtt) + 4 * UInt64(senderRttVariance) + 2 * UInt64(Self.synInterval)
+        let interval = UInt64(unaskedRounds) * round + UInt64(Self.synInterval)
+        guard UInt64(quiet) >= interval, unaskedRounds <= Self.maximumUnaskedRounds else { return }
+
+        let newest = SrtSequence.decrement(sendBuffer!.nextSequence)
+        let holdOff = retransmitHoldOff
+        var sequence = oldest
+        for _ in 0..<SrtSequence.length(from: oldest, to: newest) {
+            if case .resend(let again) = sendBuffer!.retransmission(of: sequence, now: now, holdOff: holdOff) {
+                retransmit(again, send: send)
+                statistics.tailRetransmissions += 1
+            }
+            sequence = SrtSequence.increment(sequence)
+        }
+
+        unaskedRounds += 1
+        lastUnasked = now
         statistics.send = sendBuffer!.statistics
     }
 

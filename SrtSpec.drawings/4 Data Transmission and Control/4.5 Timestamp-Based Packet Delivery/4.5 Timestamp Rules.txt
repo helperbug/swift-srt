@@ -1,0 +1,12 @@
+diagram table
+title 4.5 Timestamp Rules
+Rule : Detail
+Unit : microseconds
+Origin : relative to the SRT connection creation time
+Live, TSBPD on : the origin time, sampled when the application submits the packet, unless provided explicitly
+File, TSBPD off : the send time, a retransmission gets a new stamp
+Retransmission with TSBPD : keeps the origin stamp, a send-time stamp would reorder it
+Play time : timestamp plus the configured latency
+End to end latency : fixed at about RTT_0 over 2 plus SRT latency once the handshake is done
+RTT_0 : the round-trip time measured during the handshake
+Sending delay : hardware dependent, several microseconds

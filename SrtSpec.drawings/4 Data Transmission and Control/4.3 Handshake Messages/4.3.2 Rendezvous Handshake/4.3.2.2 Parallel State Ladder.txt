@@ -1,0 +1,7 @@
+diagram table
+title 4.3.2.2 Parallel Flow, Both Peers Climb the Same Ladder
+State : Initiator receives : Initiator sends : Responder receives : Responder sends
+Waving : WAVEAHAND : CONCLUSION with HSREQ : WAVEAHAND : empty CONCLUSION
+Attention : CONCLUSION, empty or HSRSP : CONCLUSION with HSREQ, or AGREEMENT : CONCLUSION, empty or HSREQ : empty CONCLUSION, or CONCLUSION with HSRSP
+Initiated : CONCLUSION, empty or HSRSP : CONCLUSION with HSREQ, or AGREEMENT : HSREQ, AGREEMENT or payload : CONCLUSION with HSRSP, or AGREEMENT
+Connected : a late CONCLUSION : AGREEMENT : nothing expected : nothing

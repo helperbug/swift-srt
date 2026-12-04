@@ -1,0 +1,25 @@
+diagram flow
+start ack: Full ACK arrives
+decision rc: currTime minus LastRCTime under RC_INTERVAL?
+process keep: Keep the rate, stop
+process stamp: LastRCTime is currTime
+process cwnd: CWND_SIZE is RECEIVING_RATE times (RTT plus RC_INTERVAL) over 1000000 plus 16
+decision loss: bLoss set since the last increase?
+process hold: Keep PKT_SND_PERIOD, clear bLoss, stop
+process inc: Compute inc, the rate increase
+process newp: PKT_SND_PERIOD is (PKT_SND_PERIOD times RC_INTERVAL) over (PKT_SND_PERIOD times inc plus RC_INTERVAL)
+decision bw: MAX_BW set?
+process floor: MIN_PERIOD is 1000000 over (MAX_BW over S), PKT_SND_PERIOD at least MIN_PERIOD
+end done: Done
+ack -> rc
+rc -> keep: yes
+rc -> stamp: no
+stamp -> cwnd
+cwnd -> loss
+loss -> hold: yes
+loss -> inc: no
+inc -> newp
+newp -> bw
+bw -> floor: yes
+bw -> done: no
+floor -> done

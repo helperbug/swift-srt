@@ -1,0 +1,23 @@
+diagram flow
+start nak: NAK asks for a packet that is part of a message
+decision inbuf: Packet still in the sender buffer?
+process rexmit: Retransmit it from the loss list
+decision why: Why is it gone?
+process tl: Too-late packet drop removed it
+end silent: No DROPREQ, the receiver is expected to drop it anyway
+process ttl: A message TTL expired and its packets were removed
+decision known: Can the sender still restore the message number?
+process full: DROPREQ with the Message Number and the first and last sequence numbers
+process zero: DROPREQ with Message Number 0 and the sequence range
+end stop: Receiver stops waiting and drops the range
+nak -> inbuf
+inbuf -> rexmit: yes
+inbuf -> why: no
+why -> tl: TLPKTDROP
+tl -> silent
+why -> ttl: TTL
+ttl -> known
+known -> full: yes
+known -> zero: no
+full -> stop
+zero -> stop

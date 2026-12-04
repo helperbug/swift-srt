@@ -1,0 +1,12 @@
+diagram table
+title 1.2 What SRT Adds to UDT
+Area : UDT heritage : SRT refinement
+Control packets : UDT control set : Extended control packets and handshake extensions
+Flow control : Bulk transfer : Improved flow control for live streaming
+Congestion control : AIMD for large bandwidth delay products : LiveCC pacing, FileCC for files
+Encryption : none : AES-CTR payload encryption with key exchange
+Latency : none : Constant end to end latency, timestamp based delivery
+Connection : listener and caller : Listener, caller and rendezvous, multiplexed on one UDP port
+Access control : none : Stream ID identifies the caller to the listener
+Loss recovery : ARQ : ARQ, FEC, or both
+File transfer : fast file transfer : retained

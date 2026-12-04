@@ -1,0 +1,9 @@
+diagram table
+title 5.1.2 LiveCC Formulas
+Quantity : Formula : Notes
+AvgPayloadSize : 7/8 AvgPayloadSize plus 1/8 PacketPayloadSize : on every send, initial value the maximum payload, at most 1456 bytes
+PktSize : AvgPayloadSize plus the SRT header : on ACK, bytes
+PKT_SND_PERIOD : PktSize times 1000000 over MAX_BW : microseconds, MAX_BW in bytes per second
+RTO : RTT plus 4 RTTVar plus 2 SYN : SYN is 10 ms, RTT and RTTVar smoothed at the sender
+RTO after repeats : RexmitCount times (RTT plus 4 RTTVar plus 2 SYN) plus SYN : RexmitCount counts continuous timeouts
+NAKInterval : max of (RTT plus 4 RTTVar) over 2 and 20000 : microseconds, receiver estimates, updated when a loss report is sent

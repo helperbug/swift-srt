@@ -1,0 +1,13 @@
+diagram state
+label: 4.3.2.2 Parallel Flow, Responder
+acting Waving: Sends WAVEAHAND
+acting Attention: Sends empty CONCLUSION
+acting Initiated: Sends CONCLUSION with HSRSP
+state Connected
+[*] -A> Waving: connect
+Waving -+> Attention: WAVEAHAND received, send an empty CONCLUSION
+Attention -A> Attention: CONCLUSION with no extensions, resend the empty CONCLUSION
+Attention -+> Initiated: CONCLUSION with HSREQ, answer CONCLUSION with HSRSP
+Initiated -A> Initiated: CONCLUSION with HSREQ again, answer HSRSP again, always
+Initiated -+> Connected: AGREEMENT, answer AGREEMENT
+Initiated -+> Connected: a payload packet, answer AGREEMENT

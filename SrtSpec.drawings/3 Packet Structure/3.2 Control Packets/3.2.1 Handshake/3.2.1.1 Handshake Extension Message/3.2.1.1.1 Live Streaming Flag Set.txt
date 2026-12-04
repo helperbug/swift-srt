@@ -1,0 +1,11 @@
+diagram table
+title 3.2.1.1.1 Flags a Live Stream Sets
+Flag : Live streaming : File transfer
+TSBPDSND : set : clear
+TSBPDRCV : set : clear
+CRYPT : set, always : set, always
+TLPKTDROP : set : clear
+PERIODICNAK : set : optional
+REXMITFLG : set, always : set, always
+STREAM : clear, message mode : clear or set
+PACKET_FILTER : if a filter is supported : if a filter is supported

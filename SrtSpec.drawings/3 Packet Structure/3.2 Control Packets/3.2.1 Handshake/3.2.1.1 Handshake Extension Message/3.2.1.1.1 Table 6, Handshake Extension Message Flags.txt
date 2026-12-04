@@ -1,0 +1,11 @@
+diagram table
+title Table 6, Handshake Extension Message Flags
+Bitmask : Flag : Meaning
+0x00000001 : TSBPDSND : TSBPD is used for sending
+0x00000002 : TSBPDRCV : TSBPD is used for receiving
+0x00000004 : CRYPT : MUST be set, legacy, the party understands the KK field
+0x00000008 : TLPKTDROP : Too-late packet drop will be used
+0x00000010 : PERIODICNAK : The peer will send periodic NAK reports
+0x00000020 : REXMITFLG : MUST be set, legacy, the peer understands the R field
+0x00000040 : STREAM : Set for buffer mode, clear for message mode
+0x00000080 : PACKET_FILTER : The peer supports a packet filter

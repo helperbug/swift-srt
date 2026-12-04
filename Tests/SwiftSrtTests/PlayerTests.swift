@@ -43,7 +43,7 @@ final class PlayerTests: XCTestCase {
         let player = SrtPlayer()
         try player.listen(on: 23140)
         defer { player.stop() }
-        XCTAssertEqual(player.state, .listening(port: 23140))
+        XCTAssertEqual(player.state, .listening(ports: [23140]))
         let bound = try await poll(seconds: 3) { player.manager.listeners[23140]?.listenerState == .ready }
         XCTAssertTrue(bound)
 

@@ -1,0 +1,12 @@
+diagram sequence
+title 4.10 ACK as Ping, ACKACK as Pong
+participant R: Receiver
+participant S: Sender
+R -> S: full ACK, Acknowledgement Number 17, departure time recorded
+activate S
+S --> R: ACKACK 17, processing time negligible
+deactivate S
+note leading R: rtt is now minus departure
+note leading R: smoothed into RTT and RTTVar
+R -> S: next full ACK carries RTT and RTTVar
+note trailing S: sender smooths them the same way

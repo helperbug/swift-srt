@@ -13,7 +13,7 @@
 # is missing (brew install srt).
 #
 #   BIN        where the tools are         default: .build/debug of this repo
-#   BASE_PORT  first of the 46 ports used  default: 21770
+#   BASE_PORT  first of the 49 ports used  default: 21770
 #   WORK       where logs and captures go  default: a new temp directory
 #
 # The script does not build. It tests the tools it finds in BIN.
@@ -26,7 +26,7 @@ BASE=${BASE_PORT:-21770}
 PASSPHRASE="correct-horse-battery"
 FEED_SECONDS=3          # 600 datagrams of 1316 bytes at 200 a second
 LIMIT=20                # the longest one of our tools waits for the link to close
-ALL="listen listen-aes call call-aes serve serve-aes rendezvous rendezvous-aes loss5 loss10 keyrefresh own own-aes reject-badsecret-in reject-unsecure-in reject-badsecret-out reject-unsecure-out latency500-in latency500-out aes256-in aes256-out"
+ALL="listen listen-aes call call-aes serve serve-aes rendezvous rendezvous-aes loss5 loss10 tail-out keyrefresh own own-aes reject-badsecret-in reject-unsecure-in reject-badsecret-out reject-unsecure-out latency500-in latency500-out aes256-in aes256-out"
 
 command -v srt-live-transmit >/dev/null || { echo "SKIP  srt-live-transmit not found (brew install srt)"; exit 77; }
 command -v python3 >/dev/null || { echo "SKIP  python3 not found"; exit 77; }
@@ -183,6 +183,27 @@ lossy_receive() {   # $1 name  $2 port  $3 loss
     verdict "$name"
 }
 
+# We call and send through srt-netem, which drops the data packets named,
+# first copies only; libsrt listens and receives. The 600th of 600 is the
+# last: no later packet shows libsrt the hole, so no NAK asks for it, and
+# only our sender's own tail retransmission can make the stream whole.
+tail_send() {   # $1 name  $2 port  $3 data packets to drop
+    local name=$1 p=$2 drop=$3 ours peer netem
+    spawn srt-live-transmit -q "srt://:$p?mode=listener&latency=200" "file://con" > "$WORK/$name.ts" 2> "$WORK/$name.libsrt.log"
+    peer=$LAST
+    spawn "$BIN/srt-netem" --listen $((p + 1)) --to "127.0.0.1:$p" --loss 0 --drop-data "$drop" --seed 42 --seconds 10 > "$WORK/$name.netem.log" 2>&1
+    netem=$LAST
+    sleep 1
+    spawn "$BIN/srt-send" --from $((p + 2)) --to "127.0.0.1:$((p + 1))" --once --seconds $LIMIT > "$WORK/$name.ours.log" 2>&1
+    ours=$LAST
+    sleep 1.5
+    feed $((p + 2)) "$name"
+    sleep 2.5
+    hang_up "$peer" "$ours" "$WORK/$name.ours.log"
+    wait "$netem" 2>/dev/null; reap
+    verdict "$name"
+}
+
 # Our caller sends to our listener. Neither tells the other when it leaves,
 # so both run out their own time.
 own_loopback() {    # $1 name  $2 port  $3... flags for both
@@ -246,6 +267,7 @@ for c in ${*:-$ALL}; do
         rendezvous-aes) rendezvous_receive rendezvous-aes $((BASE + 15)) "&passphrase=$PASSPHRASE" --passphrase "$PASSPHRASE" ;;
         loss5)          lossy_receive  loss5          $((BASE + 18)) 0.05 ;;
         loss10)         lossy_receive  loss10         $((BASE + 21)) 0.10 ;;
+        tail-out)       tail_send      tail-out       $((BASE + 46)) 1,600 ;;
         keyrefresh)     ours_calls     keyrefresh     $((BASE + 24)) "&passphrase=$PASSPHRASE" --passphrase "$PASSPHRASE" --km-refresh 256 --km-preannounce 64 ;;
         own)            own_loopback   own            $((BASE + 26)) ;;
         own-aes)        own_loopback   own-aes        $((BASE + 28)) --passphrase "$PASSPHRASE" ;;

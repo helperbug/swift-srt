@@ -1,0 +1,16 @@
+diagram state
+label: 4.3.1 Caller Handshake States
+acting Requesting: Sending INDUCTION, Version 4
+state Inducted: Cookie in hand
+acting Concluding: Sending CONCLUSION with the cookie
+state Active: Connected
+state Failed
+[*] -A> Requesting: CONNECT
+Requesting -+> Inducted: INDUCTION reply with Version 5 and 0x4A17
+Requesting -A> Requesting: no reply, resend INDUCTION
+Requesting --> Failed: Version 5 without the magic code
+Inducted -A> Concluding: send CONCLUSION with HSREQ, KMREQ, SID
+Concluding -+> Active: CONCLUSION reply with HSRSP
+Concluding -A> Concluding: no reply, resend CONCLUSION
+Concluding --> Failed: rejection code in Handshake Type
+Active -x> [*]: SHUTDOWN

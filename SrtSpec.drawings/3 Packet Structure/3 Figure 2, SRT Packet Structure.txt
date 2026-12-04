@@ -1,0 +1,9 @@
+diagram packet
+title Figure 2, SRT Packet Structure
+bits 32
+F: 1 red
+Field meaning depends on the packet type: 31 gray
+Field meaning depends on the packet type: 32 gray
+Timestamp: 32 green
+Destination Socket ID: 32 purple
+Packet Contents, depends on the packet type: 64 teal

@@ -1,0 +1,10 @@
+diagram timeline
+title 4.4 The Latency Window
+era Sender buffer orange
+Stored: Sent packet held for the latency window
+Retransmittable: A NAK can retransmit it while held
+Dropped: No ACK within the latency, dropped
+era Receiver buffer blue
+Received: Held in the receiver buffer for the latency
+Recovered: ACKs and NAKs repair losses meanwhile
+Delivered: Delivered when the interval has passed

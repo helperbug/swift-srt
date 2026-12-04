@@ -1,0 +1,11 @@
+diagram table
+title Table 5, Handshake Extension Type Values
+Value : Extension Type : HS Extension Flag : Contents
+1 : SRT_CMD_HSREQ : HSREQ : Handshake Extension Message request, Figure 6
+2 : SRT_CMD_HSRSP : HSREQ : Handshake Extension Message response, Figure 6
+3 : SRT_CMD_KMREQ : KMREQ : Key Material request, Figure 10
+4 : SRT_CMD_KMRSP : KMREQ : Key Material response, Figure 10
+5 : SRT_CMD_SID : CONFIG : Stream ID, Figure 7
+6 : SRT_CMD_CONGESTION : CONFIG : congestion controller, contents not detailed in this draft
+7 : SRT_CMD_FILTER : CONFIG : packet filter, contents not detailed in this draft
+8 : SRT_CMD_GROUP : CONFIG : Group Membership, Figure 8

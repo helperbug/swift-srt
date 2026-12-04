@@ -1,0 +1,6 @@
+diagram table
+title 1.2 Loss Recovery Choices
+Mechanism : Recovers by : Costs : Fits
+ARQ, selective retransmission : NAK driven resend within the latency window : latency to wait for the resend : the default, reliable UDP
+FEC, forward error correction : redundant packets sent ahead : constant bandwidth overhead : the lowest possible latency
+ARQ and FEC together : FEC first, ARQ for what remains : both : the highest possible reliability

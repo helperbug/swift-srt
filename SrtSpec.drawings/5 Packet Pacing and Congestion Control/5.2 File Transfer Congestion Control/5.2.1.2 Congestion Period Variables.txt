@@ -1,0 +1,12 @@
+diagram table
+title 5.2.1.2 Congestion Period Variables
+Variable : Initial : Meaning
+bLoss : False : a loss happened since the last rate increase
+LastDecPeriod : 1 us : PKT_SND_PERIOD right before the last decrease
+LastDecSeq : none : largest sent sequence number at the last decrease, a NAK beyond it opens a new period
+AvgNAKNum : 0 : average NAKs per congestion period
+NAKCount : 0 : NAKs in the current period
+DecCount : 0 : decreases in the current period, at most 5 trigger
+DecRandom : none : uniform random in 1 to AvgNAKNum, decides which later NAKs decrease the rate
+Congestion period : none : time between two NAKs whose largest lost sequence number exceeds LastDecSeq
+2 percent tolerance : none : random public network loss does not decrease the rate

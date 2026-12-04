@@ -10,7 +10,7 @@
 import Foundation
 import Network
 
-public struct SrtOptions: Sendable {
+public struct SrtOptions: Sendable, Equatable {
 
     /// SRTO_LATENCY: how long packets are held for loss recovery before they
     /// are delivered, each way. The larger of the two ends' wins.
@@ -93,10 +93,13 @@ public enum SrtError: Error, Sendable, Equatable, CustomStringConvertible {
     case transport(NWError)
     /// The task waiting for the socket was cancelled.
     case cancelled
+    /// An srt:// address that cannot be read; the text says what is wrong.
+    case invalidURL(String)
 
     public var description: String {
         switch self {
         case .invalidOptions(let reason): return "invalid options: \(reason)"
+        case .invalidURL(let reason): return "invalid address: \(reason)"
         case .duplicateListener: return "already listening on that port"
         case .connectTimeout: return "connect timeout"
         case .rejected(let reason): return "rejected: \(reason)"

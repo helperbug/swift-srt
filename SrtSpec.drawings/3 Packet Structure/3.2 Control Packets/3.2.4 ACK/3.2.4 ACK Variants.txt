@@ -1,0 +1,6 @@
+diagram table
+title 3.2.4 ACK Variants
+Variant : CIF fields : Type-specific Information : Cadence : Draws an ACKACK
+Full ACK : all seven fields of Figure 13 : Acknowledgement Number, from 1 : every 10 ms : yes
+Light ACK : Last Acknowledged Packet Sequence Number only : 0 : recommended every 64 packets : no
+Small ACK : through Available Buffer Size : 0 : receiver decides, high data rates : no

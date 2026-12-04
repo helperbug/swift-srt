@@ -1,0 +1,16 @@
+diagram flow
+start ev: Event during slow start
+decision which: Which event?
+process nak: Loss report, NAK
+process rto: Retransmission timeout
+process win: CWND_SIZE exceeded MAX_CWND_SIZE on an ACK
+process period: PKT_SND_PERIOD from RECEIVING_RATE, or from CWND_SIZE over (RTT plus RC_INTERVAL)
+end ca: Congestion avoidance
+ev -> which
+which -> nak: NAK
+which -> rto: RTO
+which -> win: ACK
+nak -> period
+rto -> period
+win -> period
+period -> ca

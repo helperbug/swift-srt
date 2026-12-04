@@ -35,6 +35,9 @@ public struct SrtSocketStatistics: Sendable, Equatable {
     public var peerRttMicroseconds: UInt32 = 0
     public var peerAvailableBuffer: UInt32 = 0
     public var flowWindowDrops = 0
+    /// Packets sent again without a NAK: the tail of a burst the peer had
+    /// gone quiet on, which it could not have asked for.
+    public var tailRetransmissions = 0
     public var encryptedPackets = 0
     public var decryptedPackets = 0
     public var undecryptablePackets = 0
@@ -46,6 +49,9 @@ public struct SrtSocketStatistics: Sendable, Equatable {
     public var rttVarianceMicroseconds: UInt32 = 0
     public var latencyMicroseconds: UInt32 = 0
     public var acksSent = 0
+    /// Full ACKs sent again on a copy of a packet already held, so a peer
+    /// that missed the first one hears it.
+    public var acksRepeated = 0
     public var lightAcksSent = 0
     public var naksSent = 0
     public var ackAcksReceived = 0

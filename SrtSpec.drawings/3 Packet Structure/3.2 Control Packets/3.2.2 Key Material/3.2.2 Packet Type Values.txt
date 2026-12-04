@@ -1,0 +1,7 @@
+diagram table
+title 3.2.2 KM Packet Type Values
+PT : Meaning
+0 : Reserved
+1 : Media Stream Message, MSmsg
+2 : Keying Material Message, KMmsg
+7 : Reserved to discriminate an MPEG-TS packet, the 0x47 sync byte

@@ -1,0 +1,4 @@
+diagram packet
+title Figure 7, Stream ID Extension Message, Extension Type 5
+bits 32
+Stream ID, UTF-8 in 32-bit little endian words: 128 0-4096 teal

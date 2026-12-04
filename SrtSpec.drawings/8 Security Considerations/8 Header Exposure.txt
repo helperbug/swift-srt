@@ -1,0 +1,8 @@
+diagram table
+title 8 Header Exposure, Vulnerabilities Shared With TCP
+Exposure : Attack : Mitigation in SRT
+Peer IP in the handshake : visible to any observer : none, by design
+Consecutive SRT Socket IDs : count processes behind a NAT across connections : randomize the first socket ID
+Predictable initial sequence numbers : count systems behind a NAT by sequence spaces : random ISN per connection
+Connection hijack : needs the victim's IP and port : packets from another IP or port for a known socket ID are ignored
+SYN flooding : listener resource exhaustion : induction cookie, no state until CONCLUSION

@@ -1,0 +1,8 @@
+diagram timeline
+title 5.1.2 Retransmission Timeout
+era First timeout green
+Sent: Packet sent, ACK expected within RTO
+RTO: RTT plus 4 RTTVar plus 2 SYN, timeout
+era Continuous timeouts orange
+Second: RexmitCount 2, RTO doubles plus SYN
+Third: RexmitCount 3, the window keeps growing

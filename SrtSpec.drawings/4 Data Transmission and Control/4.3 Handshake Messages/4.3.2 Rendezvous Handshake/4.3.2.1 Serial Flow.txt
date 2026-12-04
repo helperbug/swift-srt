@@ -1,0 +1,20 @@
+diagram sequence
+title 4.3.2.1 Serial Rendezvous Flow
+participant A: Alice, heard first
+participant B: Bob, missed waves
+A ->> B: WAVEAHAND, Version 5, Extension 0, advertised PBKEYLEN, Alice's socket ID, Alice's cookie
+note trailing B: attention, contest sets roles
+B -> A: CONCLUSION, Version 5, flags if Initiator else 0, PBKEYLEN
+note leading A: fine state, same role result
+A -> B: CONCLUSION, Version 5, HSREQ if Initiator, HSRSP if Responder
+group alt: Bob is the Initiator
+note trailing B: connected
+B -> A: AGREEMENT, no extensions, Extension Field 0
+note leading A: connected, nothing to send back
+else: Bob is the Responder
+note trailing B: initiated state
+B -> A: CONCLUSION with HSRSP
+note leading A: connected
+A -> B: AGREEMENT
+note trailing B: connected, any packet will do
+end

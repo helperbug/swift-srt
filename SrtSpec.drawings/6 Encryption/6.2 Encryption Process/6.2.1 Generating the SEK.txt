@@ -1,0 +1,13 @@
+diagram flow
+start pass: Pre-shared passphrase
+process sek: SEK is PRNG(KLen)
+process salt: Salt is PRNG(128)
+process kek: KEK is PBKDF2(passphrase, LSB 64 of Salt, 2048, KLen)
+process wrap: Wrap is AESkw(KEK, SEK), RFC 3394
+end km: KM message carries KLen, Salt and Wrap
+pass -> kek
+salt -> kek
+kek -> wrap
+sek -> wrap
+salt -> km
+wrap -> km

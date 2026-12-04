@@ -1,0 +1,16 @@
+diagram table
+title 3.2.1 Handshake Fields
+Field : Bits : Meaning
+Version : 32 : Base protocol version, 4 or 5, above 5 reserved
+Encryption Field : 16 : Cipher family and key size, Table 2, default AES-128
+Extension Field : 16 : 0, the magic code 0x4A17 in an INDUCTION reply, or Table 3 flags in a CONCLUSION
+Initial Packet Sequence Number : 32 : Sequence number of the very first data packet
+Maximum Transmission Unit Size : 32 : Typically 1500, the Ethernet MTU, may be less
+Maximum Flow Window Size : 32 : Maximum data packets allowed in flight without an ACK
+Handshake Type : 32 : Table 4, or a rejection code from Table 7
+SRT Socket ID : 32 : ID of the socket issuing the handshake
+SYN Cookie : 32 : Randomized value, use set by the handshake message type
+Peer IP Address : 128 : IPv4 or IPv6 of the sender, four 32-bit words, IPv4 zeroes words 2 to 4
+Extension Type : 16 : Table 5, request and response pairs
+Extension Length : 16 : Extension Contents length in four-byte blocks
+Extension Contents : variable : Payload of the extension

@@ -1,0 +1,14 @@
+diagram flow
+start salt: Salt, 128 bits from the KM message
+process iv: IV is the most significant 112 bits of the Salt
+process seq: Packet index from the Packet Sequence Number, 32 bits
+process blk: Block counter, 16 bits, counts 128-bit blocks within the packet
+process ctr: 128-bit sequence, 80 zero bits, packet index, block counter
+process xor: Upper 112 bits XOR the IV
+end out: Unique counter for every cipher block of every packet
+salt -> iv
+iv -> xor
+seq -> ctr
+blk -> ctr
+ctr -> xor
+xor -> out

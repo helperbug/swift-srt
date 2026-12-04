@@ -1,0 +1,6 @@
+diagram table
+title 3 Fields Common to Every SRT Packet
+Field : Bits : Meaning
+F : 1 : Packet Type Flag, 0 for a data packet, 1 for a control packet
+Timestamp : 32 : Microseconds relative to connection establishment, the send time or the origin time by mode
+Destination Socket ID : 32 : SRT socket the packet is dispatched to, 0 for a connection request

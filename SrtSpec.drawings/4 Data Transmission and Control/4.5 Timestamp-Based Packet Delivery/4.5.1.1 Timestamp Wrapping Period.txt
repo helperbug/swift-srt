@@ -1,0 +1,10 @@
+diagram timeline
+title 4.5.1.1 Timestamp Wrapping Period, every 1 h 11 min 35 s
+era Normal green
+0: Microseconds since the connection
+era Wrapping period orange
+MAX minus 30 s: Wrapping period opens 30 s before MAX
+MAX: The 32-bit timestamp wraps to 0
+era Rebased blue
+30 to 60 s after: Period ends when such a packet is delivered
+Rebased: TsbpdTimeBase grows by MAX_TIMESTAMP plus 1

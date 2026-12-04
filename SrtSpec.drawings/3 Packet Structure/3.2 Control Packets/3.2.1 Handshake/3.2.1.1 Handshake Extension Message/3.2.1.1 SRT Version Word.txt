@@ -1,0 +1,7 @@
+diagram packet
+title 3.2.1.1 SRT Version, major times 0x10000 plus minor times 0x100 plus patch
+bits 32
+Unused: 8 gray
+Major: 8 blue
+Minor: 8 teal
+Patch: 8 mint

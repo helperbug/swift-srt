@@ -1,0 +1,8 @@
+diagram table
+title 3.2.1.4 Group Types, SRT_GTYPE
+Type : Group : Weight
+0 : undefined : not defined
+1 : broadcast : not used
+2 : main/backup : link priority
+3 : balancing : not yet defined
+4 : multicast, reserved for future use : not yet defined

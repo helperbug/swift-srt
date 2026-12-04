@@ -1,0 +1,10 @@
+diagram flow
+start pkt: Data packet with Packet Sequence Number PktSeqNo
+process iv: IV is (MSB 112 of Salt shifted left 2) XOR PktSeqNo
+process enc: EncryptedPayload is AES_CTR_Encrypt(SEK, IV, UnencryptedPayload)
+process kk: KK set to 01b or 10b for the key in use
+end out: Header in the clear, payload encrypted
+pkt -> iv
+iv -> enc
+enc -> kk
+kk -> out

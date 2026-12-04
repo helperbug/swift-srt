@@ -1,0 +1,12 @@
+diagram flow
+start ack: Receiver sends a full ACK and records the time
+process ackack: Sender answers ACKACK with the same number, with no processing delay
+process rtt: rtt is the ACKACK arrival minus the ACK departure
+process smooth: RTT becomes 7/8 RTT plus 1/8 rtt
+process var: RTTVar becomes 3/4 RTTVar plus 1/4 abs(RTT minus rtt)
+end report: Both ride in the next full ACK, the sender smooths them again with the same formulas
+ack -> ackack
+ackack -> rtt
+rtt -> smooth
+smooth -> var
+var -> report

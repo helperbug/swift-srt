@@ -1,0 +1,7 @@
+diagram timing 4 cycles
+label: 6.1.6 Key Lifetimes Around a Switch
+sig kk: =...=... [odd,even]
+sig odd: 11111100
+sig even: 00111111
+measure even 2-4: 4000 packets before
+measure odd 4-6: 4000 packets after

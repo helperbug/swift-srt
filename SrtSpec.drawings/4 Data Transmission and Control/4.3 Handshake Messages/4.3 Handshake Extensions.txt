@@ -1,0 +1,6 @@
+diagram table
+title 4.3 The Three Handshake Extensions
+Extension : Carries : Present : Request : Response
+Handshake Extension Message : SRT version, flags, TSBPD delays : every Version 5 handshake : SRT_CMD_HSREQ : SRT_CMD_HSRSP
+Key Material Exchange : the wrapped stream encrypting key : only when encryption is requested : SRT_CMD_KMREQ : SRT_CMD_KMRSP
+Stream ID : stream specific information for the application : optional : SRT_CMD_SID : none

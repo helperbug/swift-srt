@@ -1,0 +1,14 @@
+diagram sequence
+title 6.1.5 Key Material Exchange
+participant I: Initiator
+participant R: Responder
+note leading I: SEK is PRNG(KLen), Salt is PRNG(128)
+note leading I: KEK is PBKDF2 of passphrase
+note leading I: Wrap is AESkw(KEK, SEK)
+I -> R: KMREQ, KM message with KK, cipher AES-CTR, KLen, Salt and the wrapped SEK
+activate R
+note trailing R: same KEK from passphrase and Salt
+note trailing R: unwraps, ICV proves the KEK
+R --> I: KMRSP, the same KM message returned
+deactivate R
+note span I R: Initiator data is encrypted with the SEK, Responder data stays unencrypted

@@ -1,0 +1,9 @@
+diagram sequence
+title 4.3 A Rejected Connection
+participant C: Caller
+participant L: Listener
+C -> L: INDUCTION
+L --> C: INDUCTION with the cookie
+C -> L: CONCLUSION with a wrong passphrase
+L --> C: Handshake Type 1010, REJ_BADSECRET
+note span C L: the Handshake Type field carries the Table 7 code instead of CONCLUSION

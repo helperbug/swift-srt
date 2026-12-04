@@ -1,0 +1,10 @@
+diagram flow
+start pkt: Encrypted data packet, KK names the key
+process pick: Choose the even or odd SEK by KK
+process iv: IV is (MSB 112 of Salt shifted left 2) XOR PktSeqNo
+process dec: DecryptedPayload is AES_CTR_Encrypt(SEK, IV, EncryptedPayload)
+end out: Plain payload, counter mode decrypts with the encrypt primitive
+pkt -> pick
+pick -> iv
+iv -> dec
+dec -> out

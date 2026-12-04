@@ -1,0 +1,9 @@
+diagram timeline
+title 1.1 Contribution Transport Lineage
+era TCP transports orange
+RTMP: De facto standard, no HEVC, VP9 or AV1
+HLS and DASH: CDNs scale, latency tens of seconds
+TCP limits: Low RTT only, bandwidth left unused
+era UDP transports blue
+QUIC: HTTP/3 answers TCP limits for HTTP
+SRT: UDP, ARQ, ACKs, managed latency

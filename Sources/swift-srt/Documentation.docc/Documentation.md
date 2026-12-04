@@ -24,7 +24,7 @@ Pre-alpha: the API may still change.
 |---|---|
 | Caller, listener and rendezvous handshakes | done |
 | Receive: reorder buffer, ACK, NAK, RTT, TSBPD with drift tracing, too-late drop | done |
-| Send: sequencing, retransmission on NAK, too-late drop, keep-alive, flow window | done |
+| Send: sequencing, retransmission on NAK and of a lost tail unasked, too-late drop, keep-alive, flow window | done |
 | Encryption: AES-CTR 128, 192 and 256, PBKDF2, RFC 3394 key wrap, key refresh | done |
 | Lifecycle: connect timeout, peer idle timeout, SHUTDOWN, refusals with a reason | done |
 | Addresses: host names, IPv4 and IPv6 | done |
@@ -95,6 +95,7 @@ project is not affiliated with or endorsed by Haivision or the SRT Alliance.
 
 - ``SrtPortManagerService``
 - ``SrtOptions``
+- ``SrtURL``
 - ``SrtKeyLength``
 - ``SrtError``
 - ``SrtRejectReason``

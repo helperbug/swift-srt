@@ -1,0 +1,8 @@
+diagram flow
+start pkt: Packet addressed to an SRT receiver by socket ID, IP and port
+decision src: Source IP and port match the connection?
+end ok: Processed
+end drop: Ignored, the eavesdropper would need to steal the IP and port
+pkt -> src
+src -> ok: yes
+src -> drop: no

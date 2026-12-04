@@ -1,0 +1,11 @@
+diagram table
+title 4.3.1.1 Induction Response, Listener to Caller
+Field : Value
+Version : 5
+Encryption Field : advertised cipher family and block size
+Extension Field : the SRT magic code 0x4A17
+Handshake Type : INDUCTION
+SRT Socket ID : the Listener's socket ID
+SYN Cookie : crafted from host, port and the current time to 1 minute accuracy, against SYN flooding
+Resources : none allocated, this is the DoS mitigation
+Sent to : SRT and UDT callers alike, the Listener cannot yet tell them apart

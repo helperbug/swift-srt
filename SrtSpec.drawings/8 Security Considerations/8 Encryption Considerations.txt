@@ -1,0 +1,7 @@
+diagram table
+title 8 Encryption Considerations
+Consideration : Guidance
+Confidentiality : a stream cipher under a pre-shared passphrase, broken if the passphrase leaks
+SEK lifetime : refresh at an appropriate interval, no key used for a long period
+Passphrase : configured by a security officer, encryption enforced, key size selection limited
+Headers : never encrypted, the control level is visible

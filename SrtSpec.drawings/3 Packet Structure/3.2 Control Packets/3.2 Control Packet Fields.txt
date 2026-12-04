@@ -1,0 +1,9 @@
+diagram table
+title 3.2 Control Packet Fields
+Field : Bits : Meaning
+Control Type : 15 : Control packet type, Table 1
+Subtype : 16 : Additional subtype, 0 for every defined type, KMREQ or KMRSP under the user-defined type
+Type-specific Information : 32 : Depends on the control type, unused by handshake packets
+Timestamp : 32 : See Section 3
+Destination Socket ID : 32 : See Section 3
+Control Information Field : variable : CIF, defined by the Control Type

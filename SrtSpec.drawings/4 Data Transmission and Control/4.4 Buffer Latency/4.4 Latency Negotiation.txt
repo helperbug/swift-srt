@@ -1,0 +1,8 @@
+diagram sequence
+title 4.4 Latency Negotiation
+participant I: Initiator
+participant R: Responder
+I -> R: HSREQ, Receiver TSBPD Delay and Sender TSBPD Delay in milliseconds
+note trailing R: takes the maximum of the proposals
+R --> I: HSRSP with the agreed delays
+note span I R: connection latency is the maximum proposed, never below 120 ms, 3 to 4 RTT recommended

@@ -69,7 +69,8 @@ let package = Package(
         .testTarget(
             name: "SwiftSrtTests",
             dependencies: ["SwiftSrt", "SwiftSrtMedia", "SrtNetem"],
-            path: "Tests/SwiftSrtTests"),
+            path: "Tests/SwiftSrtTests",
+            resources: [.copy("Fixtures")]),
     ],
     swiftLanguageModes: [.v6]
 )

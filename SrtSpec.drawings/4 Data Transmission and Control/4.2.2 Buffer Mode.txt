@@ -1,0 +1,15 @@
+diagram sequence
+title 4.2.2 Buffer Mode
+participant A: Sending app
+participant S: SRT sender
+participant R: SRT receiver
+participant B: Receiving app
+A -> S: write 3000 bytes
+S ->> R: DATA seq 1, 1456 bytes
+S ->> R: DATA seq 2, 1456 bytes
+S ->> R: DATA seq 3, 88 bytes
+B -> R: read 500 bytes
+R --> B: first 500 bytes of the stream
+B -> R: read 2500 bytes
+R --> B: the rest
+note span A B: packet boundaries vanish, the receiver reads any size

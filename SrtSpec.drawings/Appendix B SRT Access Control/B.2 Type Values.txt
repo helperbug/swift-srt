@@ -1,0 +1,6 @@
+diagram table
+title B.2 Type Key Values
+t : Meaning : r holds
+stream : the default, user-specified payload for an application-defined purpose : the stream name
+file : a file transfer : the file name
+auth : exchanging sensible data, for future use : its purpose

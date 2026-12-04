@@ -1,0 +1,15 @@
+diagram sequence
+title 4.3.2.2 Parallel Rendezvous Flow
+participant I: Initiator
+participant R: Responder
+I ->> R: WAVEAHAND
+R ->> I: WAVEAHAND
+note span I R: waves cross, attention, greater cookie is Initiator
+I -> R: CONCLUSION with HSREQ
+R -> I: CONCLUSION, no extensions
+note leading I: initiated, keeps resending HSREQ
+note trailing R: on HSREQ, initiated, answers HSRSP
+R -> I: CONCLUSION with HSRSP
+note leading I: connected
+I -> R: AGREEMENT
+note trailing R: connected on AGREEMENT or payload

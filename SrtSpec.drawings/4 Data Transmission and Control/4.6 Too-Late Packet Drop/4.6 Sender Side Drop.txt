@@ -1,0 +1,12 @@
+diagram flow
+start pkt: Packet in the sender buffer
+decision old: Timestamp older than TLPKTDROP_THRESHOLD?
+process keep: Keep it, still retransmittable
+decision sec: Held for at least 1 second?
+process hold: Keep it, the sender holds packets at least 1 s for large RTTs
+end drop: Drop it, it has no chance to play in time
+pkt -> old
+old -> keep: no
+old -> sec: yes
+sec -> hold: no
+sec -> drop: yes

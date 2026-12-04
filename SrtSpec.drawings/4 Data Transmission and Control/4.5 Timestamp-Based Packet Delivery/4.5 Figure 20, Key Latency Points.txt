@@ -1,0 +1,9 @@
+diagram timeline
+title Figure 20, Key Latency Points During Packet Transmission
+era Sending Delay orange
+Scheduled for sending: Committed by the app, stamped, ready
+era About RTT over 2 blue
+Sent: Passed to the UDP socket and sent
+era SRT Latency green
+Received: Received and read from the UDP socket
+Scheduled for delivery: Ready to be read by the receiving app

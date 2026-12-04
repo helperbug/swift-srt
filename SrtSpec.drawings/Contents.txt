@@ -1,0 +1,18 @@
+diagram table
+title The SRT Protocol, draft-sharabayko-srt-01, 7 September 2021
+Folder : Spec section : What is drawn
+1 Introduction : 1 : lineage, feature set, loss recovery choices
+3 Packet Structure : 3, 3.1 : UDP carriage, common header, data packet, flag values
+3.2 Control Packets : 3.2 : control header, Table 1, per-type header use
+3.2.1 Handshake : 3.2.1 : Figure 5, Tables 2 to 5, extension walking
+3.2.1.1 to 3.2.1.4 : extensions : HS extension, KM extension, Stream ID, Group Membership
+3.2.2 Key Material : 3.2.2 : Figures 10 and 11, every KM field value, sizes
+3.2.3 to 3.2.10 : control messages : one folder per message, Figures 12 to 19
+4 Data Transmission and Control : 4 : multiplexing, modes, handshakes, latency, TSBPD, drop, drift, ACK, NAK, RTT
+5 Packet Pacing and Congestion Control : 5 : LiveCC pacing, FileCC slow start and avoidance
+6 Encryption : 6 : scope, counter, SEK, KEK, exchange, refresh, encrypt, decrypt
+7 Best Practices : 7 : live and file configurations
+8 Security Considerations : 8 : header exposure, encryption guidance
+Appendix A : A : sequence list coding
+Appendix B : B : Stream ID syntax, standard keys, examples
+Appendix C : C : draft history

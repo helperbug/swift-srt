@@ -1,0 +1,10 @@
+diagram packet
+title 3.2.2 Key Material as a User-Defined Control Packet
+bits 32
+F is 1: 1 red
+Control Type is 0x7FFF: 15 indigo
+Subtype, 3 KMREQ or 4 KMRSP: 16 indigo
+Type-specific Information: 32 gray
+Timestamp: 32 green
+Destination Socket ID: 32 purple
+KM Message, Figure 10: 96 purple

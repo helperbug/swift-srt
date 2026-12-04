@@ -1,0 +1,9 @@
+diagram sequence
+title 7.2.2 File Transfer in Message Mode
+participant C: Sender
+participant L: Receiver
+C ->> L: message 1, the file name and metadata, by application convention
+C ->> L: message 2, first segment
+C ->> L: message 3, next segment
+note trailing L: buffer must fit a whole message
+note span C L: the Order Flag decides whether later complete segments may be read first

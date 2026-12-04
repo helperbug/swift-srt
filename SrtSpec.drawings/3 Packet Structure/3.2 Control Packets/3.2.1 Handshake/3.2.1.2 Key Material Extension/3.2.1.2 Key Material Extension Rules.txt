@@ -1,0 +1,9 @@
+diagram table
+title 3.2.1.2 Key Material Extension Rules
+Rule : Detail
+When : only while an encrypted connection is being established
+Absent : for unprotected connections
+Purpose : peers exchange and agree the material that encrypts and decrypts the payload
+Extension Type : SRT_CMD_KMREQ from the Initiator, SRT_CMD_KMRSP back from the Responder
+Contents : the KM message of Section 3.2.2
+Flag : KMREQ in the Extension Field

@@ -1,0 +1,9 @@
+diagram table
+title 4.5.1 Packet Delivery Time Terms
+Term : Unit : Meaning
+PktTsbpdTime : microseconds : when the receiver delivers the packet upstream
+TsbpdTimeBase : microseconds : receiver clock against the sender's stamping clock, Section 4.5.1.1
+PKT_TIMESTAMP : microseconds : the data packet's own timestamp
+TsbpdDelay : milliseconds : SRT latency, minimum 120 ms negotiated, 3 to 4 times RTT recommended
+Drift : microseconds : clock drift correction, Section 4.7
+Side effect : limit : TsbpdDelay bounds how many times a packet can be retransmitted

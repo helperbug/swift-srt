@@ -1,0 +1,19 @@
+diagram flow
+start use: What is being sent?
+decision kind: Kind?
+process live: Live stream, MPEG-TS style
+process file: Files
+process livecfg: Message mode, PP 11b, TSBPD, TLPKTDROP, LiveCC, periodic NAK, Order Flag 0
+decision many: Many small files?
+process bufm: Buffer mode, one file per connection
+process msgm: Message mode, segment the file or one message per file
+end filecfg: TSBPD off, TLPKTDROP off, FileCC, retransmit until acknowledged
+use -> kind
+kind -> live: live
+kind -> file: file
+live -> livecfg
+file -> many
+many -> msgm: yes
+many -> bufm: no
+bufm -> filecfg
+msgm -> filecfg

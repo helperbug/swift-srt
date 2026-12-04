@@ -1,0 +1,13 @@
+diagram table
+title 3.2 How Each Control Type Uses the Header
+Packet Type : Type-specific Information : CIF
+HANDSHAKE : unused : Handshake structure, Figure 5
+KEEPALIVE : reserved : none
+ACK : Acknowledgement Number, 0 for light and small ACKs : Figure 13 fields, full, small or light
+NAK : reserved : Loss list, Appendix A coding
+Congestion Warning : 0 : none
+SHUTDOWN : reserved : none
+ACKACK : Acknowledgement Number being acknowledged : none
+DROPREQ : Message Number : First and Last Packet Sequence Number
+PEERERROR : Error Code : none
+User-Defined, KM refresh : not specified : KM message, Figure 10

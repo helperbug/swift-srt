@@ -1,0 +1,18 @@
+diagram flow
+start ack: ACK with Last Acknowledged Packet Sequence Number n
+process prior: Every packet before n was received
+decision live: Live streaming with TLPKTDROP?
+process dropped: Or any missing packet before n was dropped as too late, Section 4.6
+process free: Sender removes those packets from its buffer, no more retransmission
+decision full: Full ACK?
+process ackack: Sender answers ACKACK with the same Acknowledgement Number
+end done: RTT, variance, buffer and rates feed congestion control
+ack -> prior
+prior -> live
+live -> dropped: yes
+live -> free: no
+dropped -> free
+free -> full
+full -> ackack: yes
+full -> done: no
+ackack -> done

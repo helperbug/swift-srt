@@ -1,0 +1,19 @@
+diagram flow
+start reply: INDUCTION reply arrives
+decision v5: Version is 5?
+process udt: Legacy UDT peer, continue by UDT rules, only the cookie matters
+decision magic: Extension Field holds 0x4A17?
+process reject: Reject, someone raised a UDT version to 5 without SRT
+decision enc: Encryption Field non-zero?
+process cipher: Adopt the advertised cipher family and block size
+process plain: No cipher advertised
+end next: Send the SRT CONCLUSION with the cookie
+reply -> v5
+v5 -> udt: no
+v5 -> magic: yes
+magic -> reject: no
+magic -> enc: yes
+enc -> cipher: yes
+enc -> plain: no
+cipher -> next
+plain -> next

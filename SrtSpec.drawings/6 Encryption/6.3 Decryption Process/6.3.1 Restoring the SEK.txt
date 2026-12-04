@@ -1,0 +1,14 @@
+diagram flow
+start km: KM message arrives
+process read: Read Salt, KLen and the Wrap from it
+process kek: KEK is PBKDF2(passphrase, LSB 64 of Salt, 2048, KLen)
+process unwrap: SEK is AESkuw(KEK, Wrap)
+decision icv: Integrity check vector valid?
+process bad: Wrong passphrase, keys discarded, every encrypted packet stays unreadable
+end ok: SEK restored, KMRSP returned
+km -> read
+read -> kek
+kek -> unwrap
+unwrap -> icv
+icv -> bad: no
+icv -> ok: yes

@@ -1,0 +1,16 @@
+diagram timeline
+title C Draft History
+era MOPS working group orange
+mops-srt-00: First draft
+mops-srt-01: Encryption and RTT sections extended
+mops-srt-01: Stream ID and Group Membership added
+mops-srt-01: Handshake procedure detailed
+era Network Working Group blue
+srt-00: Congestion control detailed
+srt-00: DROPREQ, PEERERROR, Congestion Warning
+srt-00: Best practices, Informational status
+srt-01: DROPREQ may carry Message Number 0
+srt-01: NAKInterval floor, min became max
+srt-01: Periodic NAK required for live
+srt-01: TLPKTDROP_THRESHOLD introduced
+srt-01, 7 Sep 2021: Access control syntax improved

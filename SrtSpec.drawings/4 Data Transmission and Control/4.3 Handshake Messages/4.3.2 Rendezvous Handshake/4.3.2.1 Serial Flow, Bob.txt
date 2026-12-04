@@ -1,0 +1,12 @@
+diagram state
+label: 4.3.2.1 Serial Flow, Bob
+acting Waving: Sends WAVEAHAND, misses Alice's
+acting Attention: Sends CONCLUSION, flags only if Initiator
+acting Initiated: Responder, sends CONCLUSION with HSRSP
+state Connected
+[*] -A> Waving: connect
+Waving -+> Attention: Alice's WAVEAHAND arrives, cookie contest
+Attention -+> Connected: Alice's CONCLUSION with HSRSP, send AGREEMENT, as Initiator
+Attention -+> Initiated: Alice's CONCLUSION with HSREQ, as Responder
+Initiated -A> Initiated: resend CONCLUSION with HSRSP until confirmed
+Initiated -+> Connected: AGREEMENT, or anything else from Alice

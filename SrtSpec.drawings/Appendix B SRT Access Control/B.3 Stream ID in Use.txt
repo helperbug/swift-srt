@@ -1,0 +1,16 @@
+diagram sequence
+title B.3 Stream ID Examples in Use
+participant C: Caller
+participant L: Listener
+participant A: Application
+C -> L: CONCLUSION with SID #!::u=admin,r=bluesbrothers1_hi
+L -> A: connection attempt, Stream ID exposed
+note trailing A: admin wants bluesbrothers1_hi
+note trailing A: pick admin's password
+A --> L: accept, select the stream, set the passphrase
+L --> C: CONCLUSION with HSRSP
+space
+C -> L: CONCLUSION with SID #!::u=johnny,t=file,m=publish,r=results.csv
+L -> A: connection attempt
+note trailing A: johnny publishes file results.csv
+A --> L: accept or reject

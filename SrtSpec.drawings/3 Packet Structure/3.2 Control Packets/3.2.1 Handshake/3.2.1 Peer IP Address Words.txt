@@ -1,0 +1,7 @@
+diagram packet
+title 3.2.1 Peer IP Address, four 32-bit words
+bits 32
+Word 1, the IPv4 address or IPv6 bits 0 to 31: 32 mint
+Word 2, IPv6 bits 32 to 63, zero for IPv4: 32 gray
+Word 3, IPv6 bits 64 to 95, zero for IPv4: 32 gray
+Word 4, IPv6 bits 96 to 127, zero for IPv4: 32 gray

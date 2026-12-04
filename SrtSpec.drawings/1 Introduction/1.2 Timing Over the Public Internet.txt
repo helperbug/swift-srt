@@ -1,0 +1,14 @@
+diagram flow
+start src: Source network emits a clean MPEG-TS stream
+process net: Public Internet adds delay, jitter and loss
+process dec: Decoder receives packets at the wrong times
+decision fix: Remedy?
+process big: Large buffers, latency grows
+process srt: SRT holds a constant end to end latency and replays the source timing
+end out: Receiver sees the signal characteristics of the source
+src -> net
+net -> dec
+dec -> fix
+fix -> big: buffers
+fix -> srt: SRT
+srt -> out

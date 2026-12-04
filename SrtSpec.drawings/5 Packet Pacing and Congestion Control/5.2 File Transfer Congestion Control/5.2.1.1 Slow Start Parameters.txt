@@ -1,0 +1,10 @@
+diagram table
+title 5.2.1.1 Slow Start Parameters
+Parameter : Value
+PKT_SND_PERIOD : 1 microsecond, as fast as possible but not infinite
+Initial CWND_SIZE : 16 packets
+MAX_CWND_SIZE : upper threshold, may be the maximum receiver buffer, 12 MB
+RC_INTERVAL : SYN, 0.01 second, the ACK period
+Runs : exactly once per connection
+Ends on : CWND_SIZE above MAX_CWND_SIZE, a loss report, or a retransmission timeout
+Exit period : 1000000 over RECEIVING_RATE, else CWND_SIZE over (RTT plus RC_INTERVAL)

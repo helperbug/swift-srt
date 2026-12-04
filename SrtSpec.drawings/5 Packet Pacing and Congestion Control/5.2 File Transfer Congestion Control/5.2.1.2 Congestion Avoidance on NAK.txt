@@ -1,0 +1,26 @@
+diagram flow
+start nak: Loss report arrives
+process flag: bLoss is True
+decision ratio: Sender's loss ratio under 2 percent?
+process tol: Keep the rate, LastDecPeriod is PKT_SND_PERIOD, stop
+decision newp: Largest lost sequence number above LastDecSeq, a new congestion period?
+process dec: LastDecPeriod is PKT_SND_PERIOD, then PKT_SND_PERIOD grows 3 percent
+process avg: AvgNAKNum is 0.97 AvgNAKNum plus 0.03 NAKCount
+process reset: NAKCount and DecCount reset to 1, LastDecSeq is the largest sent sequence number
+process rnd: DecRandom is uniform in 1 to AvgNAKNum, at least 1
+decision step4: DecCount at most 5 and NAKCount equals DecCount times DecRandom?
+process again: PKT_SND_PERIOD grows 3 percent, DecCount and NAKCount grow by 1, record LastDecSeq
+end done: Done
+nak -> flag
+flag -> ratio
+ratio -> tol: yes
+ratio -> newp: no
+newp -> dec: yes
+dec -> avg
+avg -> reset
+reset -> rnd
+rnd -> done
+newp -> step4: no
+step4 -> again: yes
+step4 -> done: no
+again -> done

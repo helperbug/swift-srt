@@ -1,0 +1,10 @@
+diagram state
+label: 5.2.1 File Transfer Congestion Control
+acting SlowStart: Slow start, sending period 1 us, window 16 packets
+state Avoidance: Congestion avoidance
+[*] -A> SlowStart: connection established, runs exactly once
+SlowStart -A> SlowStart: full ACK, window grows by the acknowledged span
+SlowStart -+> Avoidance: window exceeds MAX_CWND_SIZE
+SlowStart --> Avoidance: a loss report or a retransmission timeout
+Avoidance -A> Avoidance: full ACK with no loss, the sending period shortens
+Avoidance --> Avoidance: loss report, the sending period grows by 3 percent

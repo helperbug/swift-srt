@@ -1,0 +1,13 @@
+diagram sequence
+title 4.8.1 Acknowledgement
+participant S: Sender
+participant R: Receiver
+R -> S: full ACK every 10 ms, next expected sequence number, RTT, variance, buffer, rates
+activate S
+note leading S: acked packets leave the buffer
+S --> R: ACKACK echoing the Acknowledgement Number
+deactivate S
+note trailing R: ACK to ACKACK gap is the RTT
+R ->> S: light ACK after 64 packets, sequence number only
+R ->> S: small ACK, through Available Buffer Size
+note span S R: only a full ACK draws an ACKACK, the sender never stops for a missing ACK

@@ -1,0 +1,8 @@
+diagram table
+title 3.2.1.4 Group Membership Fields
+Field : Bits : Meaning
+Group ID : 32 : Group of the connecting sender socket, the target SHOULD belong to the matching group and MAY create it
+Type : 8 : Group type, SRT_GTYPE enumeration
+Flags : 8 : M set synchronizes on message numbers, clear synchronizes on sequence numbers
+Weight : 16 : Link priority for main/backup, unused for broadcast, reserved otherwise
+Status : reserved : Reserved for future multipath SRT connections

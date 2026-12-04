@@ -1,0 +1,11 @@
+diagram table
+title 6.1 Encryption Overview
+Property : Value
+Cipher : AES in counter mode, AES-CTR, SP800-38A
+Key sizes : 128, 192 or 256 bits, Table 2
+Random access : decryption can start at any packet
+Loss tolerance : a lost packet does not break the counter
+Scope : data packet payload only, the header stays in the clear
+Padding : none, counter mode needs none
+Key : short-lived SEK, rekeyed after at most 2 to the 25 packets
+Key transport : SEK wrapped with the KEK, carried in the KM message

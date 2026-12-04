@@ -1,0 +1,5 @@
+diagram table
+title 3.2.10 Peer Error Codes
+Error Code : Meaning : Scope
+4000 : File system error, for example a write to disk failure : the only value defined
+any : Only used when File Transfer Congestion Control is enabled : Section 5.2

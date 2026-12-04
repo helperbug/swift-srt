@@ -1,0 +1,7 @@
+diagram table
+title B.2 Mode Key Values
+m : Meaning
+request : the default, the caller wants to receive the stream
+publish : the caller wants to send the stream
+bidirectional : data flows both ways
+omitted : fine when the listener serves one purpose and the caller is expected to send

@@ -1,0 +1,9 @@
+diagram table
+title 4.6 TLPKTDROP Threshold
+Setting : Value
+TLPKTDROP_THRESHOLD : related to SRT latency, recommended 1.25 times the latency
+Why above latency : the receiver drops missing packets first, the sender drops only when the peer fails to respond in time, say under severe congestion
+Sender floor : packets are kept at least 1 second when the threshold is under 1 s
+Disabled : clean delivery, but one lost packet can pause delivery for a long, undefined time and tear the player worse
+Drops too often : raise the SRT latency rather than disable TLPKTDROP
+Statistics : skipped packets are recorded on the receiver

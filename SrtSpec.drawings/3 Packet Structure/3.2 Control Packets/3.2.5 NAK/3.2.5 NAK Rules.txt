@@ -1,0 +1,9 @@
+diagram table
+title 3.2.5 NAK Rules
+Rule : Value
+Control Type : 3, NAK or Loss Report
+Sent by : the receiver
+Trigger : a gap in data packet sequence numbers, then periodically while the loss persists
+CIF : single sequence numbers and ranges, Appendix A coding
+Sender reaction : lost packets join the loss list and are retransmitted ahead of new data
+Periodic interval : NAKInterval, Section 4.8.2

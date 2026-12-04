@@ -1,0 +1,9 @@
+diagram table
+title 4.4 Latency Facts
+Fact : Detail
+Unit : milliseconds
+Sender meaning : how long a packet is held for retransmission, dropped once an ACK is missing or late beyond the latency
+Receiver meaning : how long a packet waits before delivery, time to recover losses
+Scale : hundreds or thousands of packets at a high bitrate
+Window : slides over time, ACKs and NAKs are reported inside it
+Negotiated : Handshake Extension Message TSBPD delays, the maximum wins

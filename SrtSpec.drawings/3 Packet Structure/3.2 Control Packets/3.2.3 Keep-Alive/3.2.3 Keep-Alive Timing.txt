@@ -1,0 +1,9 @@
+diagram sequence
+title 3.2.3 Keep-Alive Timing
+participant A: Peer A
+participant B: Peer B
+A ->> B: last packet of any kind, data or control
+note trailing B: 1 s since the last packet sent
+space
+A ->> B: KEEPALIVE after 1 s of silence, no CIF
+note span A B: the connection stays open while no data flows

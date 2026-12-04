@@ -4,7 +4,11 @@
 //  Sits between an SRT caller and listener and impairs the link on purpose.
 //
 //  Usage: srt-netem [--listen 9101] [--to 127.0.0.1:9100] [--loss 0.05]
-//                   [--reorder 0.01] [--seed 42] [--seconds 60]
+//                   [--reorder 0.01] [--drop-data 1,600] [--seed 42] [--seconds 60]
+//
+//  --drop-data names data packets toward the target by their place among
+//  first transmissions, from 1; those are dropped the first time they go by
+//  and their retransmissions pass.
 //
 
 import Foundation
@@ -33,6 +37,7 @@ for (index, argument) in arguments.enumerated() {
         }
     case "--loss":    if let next, let v = Double(next) { profile.loss = v }
     case "--reorder": if let next, let v = Double(next) { profile.reorder = v }
+    case "--drop-data": if let next { profile.dropFirstCopies = Set(next.split(separator: ",").compactMap { Int($0) }) }
     case "--seed":    if let next, let v = UInt64(next) { seed = v }
     case "--seconds": if let next, let v = Double(next) { seconds = v }
     default: break
@@ -50,6 +55,9 @@ do {
 
 print(String(format: "srt-netem  udp://:%d → %@:%d   loss %.1f%%  reorder %.1f%%  seed %llu",
              Int(listenPort), targetHost, Int(targetPort), profile.loss * 100, profile.reorder * 100, seed))
+if !profile.dropFirstCopies.isEmpty {
+    print("  dropping data packets \(profile.dropFirstCopies.sorted().map(String.init).joined(separator: ", ")) toward the target, first copies only")
+}
 
 func report(_ label: String) {
     let stats = proxy.snapshot

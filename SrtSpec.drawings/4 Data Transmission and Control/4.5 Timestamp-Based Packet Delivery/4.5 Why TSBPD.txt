@@ -1,0 +1,12 @@
+diagram flow
+start enc: Encoder commits packets at its own timing
+process stamp: Each packet is stamped with its origin time
+process net: Network adds jitter and delay, retransmissions arrive late
+process base: Receiver converts the stamp to local time, compensating drift and time zones
+process hold: Packet held until stamp plus latency
+end dec: Decoder sees the encoder's timing, a fixed latency later
+enc -> stamp
+stamp -> net
+net -> base
+base -> hold
+hold -> dec
